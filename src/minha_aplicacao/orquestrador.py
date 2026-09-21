@@ -1,0 +1,141 @@
+"""Orquestrador: liga banco (fila_faturamento) + MHA (Selenium) + FLEX (pywinauto).
+
+Roda em loop continuo. A cada volta, verifica no banco o que esta pendente
+e avanca cada romaneio para a proxima etapa quando possivel:
+
+    1. liberacao       -> MHA: confere "Saida Liberada" e pega a placa
+    2. docs MHA        -> MHA: gera romaneio.pdf e vale_pallet.pdf
+    3. faturamento     -> FLEX: fatura cada pedido pendente (gera a NF)
+    4. listagem        -> MHA: gera listagem.pdf (so depois de tudo faturado)
+    5. arquivo final   -> junta NF(s) + romaneio + vale pallet + listagem num
+                           unico PDF pronto pra portaria imprimir
+    6. portaria        -> MHA: exclui a linha "Saida Liberada" (fecha o ciclo)
+"""
+import time
+from pathlib import Path
+
+import automacao_flex
+import automacao_mha
+import config
+import db
+from pdf_utils import montar_pdf_final
+
+INTERVALO_LOOP_SEGUNDOS = 30
+MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
+
+
+def etapa_verificar_liberacao(driver):
+    for info in db.buscar_romaneios_aguardando_liberacao():
+        fila_id, romaneio = info["id"], info["romaneio"]
+
+        placa = automacao_mha.verificar_liberacao_e_pegar_placa(driver, romaneio)
+
+        if placa:
+            db.marcar_liberado(fila_id, placa)
+            pasta = Path(config.PASTA_COMPARTILHADA) / f"{placa}_{romaneio}"
+            pasta.mkdir(parents=True, exist_ok=True)
+            db.definir_pasta_destino(fila_id, str(pasta))
+            print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")
+        elif info["tentativas_liberacao"] >= MAX_TENTATIVAS_LIBERACAO:
+            print(f"[liberacao] ALERTA: romaneio {romaneio} preso ha muito tempo aguardando liberacao")
+        else:
+            db.incrementar_tentativa_liberacao(fila_id)
+
+
+def etapa_gerar_documentos_mha(driver):
+    for info in db.buscar_romaneios_liberados_pendentes("status_romaneio_doc"):
+        pasta = Path(info["pasta_destino"])
+        automacao_mha.gerar_pdf_romaneio(driver, info["romaneio"], pasta)
+        db.marcar_status(info["id"], "status_romaneio_doc")
+        print(f"[mha] Romaneio doc gerado para {info['romaneio']}")
+
+    for info in db.buscar_romaneios_liberados_pendentes("status_vale_pallet"):
+        pasta = Path(info["pasta_destino"])
+        automacao_mha.gerar_pdf_vale_pallet(driver, info["romaneio"], pasta)
+        db.marcar_status(info["id"], "status_vale_pallet")
+        print(f"[mha] Vale pallet gerado para {info['romaneio']}")
+
+
+def etapa_faturar(app):
+    for info in db.buscar_romaneios_prontos_para_faturar():
+        pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
+        for pedido in pedidos:
+            nf_numero = automacao_flex.faturar_pedido(app, pedido)
+            if nf_numero:
+                db.marcar_pedido_faturado(pedido["id"], nf_numero)
+                print(f"[flex] Pedido {pedido['pedido']} faturado, NF {nf_numero}")
+
+
+def etapa_listagem(driver):
+    for info in db.buscar_romaneios_prontos_para_listagem():
+        pasta = Path(info["pasta_destino"])
+        automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], pasta)
+        db.marcar_status(info["id"], "status_listagem")
+        print(f"[mha] Listagem gerada para {info['romaneio']}")
+
+
+def etapa_montar_arquivo_final():
+    for info in db.buscar_romaneios_prontos_para_arquivo_final():
+        pasta = Path(info["pasta_destino"])
+
+        # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
+        # pasta (um arquivo por nota, prefixo "nf_"). Ver TODO em
+        # automacao_flex.faturar_pedido sobre como esse PDF e gerado.
+        notas_pdf = sorted(pasta.glob("nf_*.pdf"))
+        if not notas_pdf:
+            continue  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
+
+        arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
+        arquivos_e_copias += [
+            (pasta / "romaneio.pdf", 3),
+            (pasta / "vale_pallet.pdf", 1),
+            (pasta / "listagem.pdf", 2),
+        ]
+
+        try:
+            montar_pdf_final(pasta, arquivos_e_copias)
+        except FileNotFoundError as erro:
+            print(f"[pdf] Ainda falta arquivo para {info['romaneio']}: {erro}")
+            continue
+
+        db.marcar_status(info["id"], "status_arquivo_final")
+        print(f"[pdf] Arquivo final montado para {info['romaneio']}")
+
+
+def etapa_portaria(driver):
+    for info in db.buscar_romaneios_prontos_para_portaria():
+        automacao_mha.confirmar_saida_portaria(driver, info["placa"])
+        db.marcar_status(info["id"], "status_portaria")
+        print(f"[mha] Portaria confirmada para {info['romaneio']}")
+
+
+def executar_um_ciclo(driver, app):
+    etapa_verificar_liberacao(driver)
+    etapa_gerar_documentos_mha(driver)
+    etapa_faturar(app)
+    etapa_listagem(driver)
+    etapa_montar_arquivo_final()
+    etapa_portaria(driver)
+
+
+def main():
+    driver = automacao_mha.criar_driver()
+    automacao_mha.fazer_login(driver)
+
+    app = automacao_flex.abrir_flex()
+    automacao_flex.fazer_login(app)
+    automacao_flex.fechar_possivel_aviso_atualizacao()
+
+    try:
+        while True:
+            try:
+                executar_um_ciclo(driver, app)
+            except Exception as erro:  # nao deixa o loop inteiro morrer por 1 erro
+                print(f"[orquestrador] Erro no ciclo: {erro}")
+            time.sleep(INTERVALO_LOOP_SEGUNDOS)
+    finally:
+        driver.quit()
+
+
+if __name__ == "__main__":
+    main()

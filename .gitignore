@@ -2,3 +2,8 @@
 __pycache__/
 .venv
 venv
+evidencias_erro/
+
+
+*.png
+*.pdf

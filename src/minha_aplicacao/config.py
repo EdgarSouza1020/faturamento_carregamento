@@ -1,8 +1,143 @@
-"""importacoes"""
-from dotenv import load_dotenv
+""" Bibiotecas """
 import os
+from dotenv import load_dotenv
+import sys
+from pathlib import Path
 
 load_dotenv()
 
-companhia_mha = os.environ.get("COMPANHIA_MHA")
-print(companhia_mha)
+# =========================================================================
+# Dados de Acesso MHA
+# =========================================================================
+
+COMPANHIA_MHA = os.environ.get("COMPANHIA_MHA")
+PLANTA_MHA = os.environ.get("PLANTA_MHA")
+USUARIO_MHA = os.environ.get("USUARIO_MHA")
+SENHA_MHA = os.environ.get("SENHA_MHA")
+
+HEADLESS = os.environ.get("HEADLESS", "false").strip().lower() in ("1", "true", "yes")
+
+
+# =========================================================================
+# Dados de Acesso FLEX
+# =========================================================================
+CAMINHO_EXECUTAVEL_FLEX = r"C:\ERP\ERP.exe"
+LOGIN_FLEX = os.environ.get("LOGIN_FLEX")
+SENHA_FLEX = os.environ.get("SENHA_FLEX")
+
+
+# Pasta onde o programa realmente esta: a do .exe quando rodando empacotado
+# (PyInstaller --onefile extrai pra uma pasta temporaria diferente a cada
+# execucao - por isso NAO podemos usar __file__ aqui), ou a do proprio
+# config.py quando rodando via "python main_abertura.py".
+if getattr(sys, "frozen", False):
+    DIRETORIO_BASE = Path(sys.executable).parent
+else:
+    DIRETORIO_BASE = Path(__file__).parent
+
+load_dotenv(DIRETORIO_BASE / ".env")
+
+
+
+# Multiplicador aplicado em cima de todos os tempos de espera do
+# automacao_flex.py. Os tempos foram calibrados na maquina local (mais
+# lenta); em maquinas mais rapidas (ex: servidor VNC), um valor menor
+# (ex: 0.4) deixa a automacao mais rapida sem precisar reescrever nenhum
+# tempo fixo no codigo - ajusta so no .env de cada maquina.
+FATOR_ESPERA = float(os.environ.get("FATOR_ESPERA", "1.0"))
+
+
+# Titulo da tela de login (descoberto via listar_janelas.py)
+TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"
+
+# Titulo (regex) da janela principal do FLEX depois do login. So o inicio
+# fixo "RP One - Enterprise" - o numero de versao no final varia de maquina
+# pra maquina (ex: "5.06.14" vs "5.06.15"), entao nao fixamos ele.
+TITULO_JANELA_PRINCIPAL_REGEX = r"RP One - Enterprise.*"
+
+
+# =========================================================================
+# Acesso ao banco de controle (fila_faturamento), via tunel SSH
+# =========================================================================
+# O Postgres do projeto so aceita conexao vinda de dentro do proprio
+# servidor Linux - por isso entramos pelo SSH primeiro (igual o DBeaver).
+SSH_HOST = os.environ.get("SSH_HOST")
+SSH_PORT = int(os.environ.get("SSH_PORT", "22"))
+SSH_USER = os.environ.get("SSH_USER")
+SSH_PASSWORD = os.environ.get("SSH_PASSWORD")
+
+DB_PORT_REMOTO = int(os.environ.get("DB_PORT_REMOTO", "5433"))
+DB_NAME = os.environ.get("DB_NAME", "faturamento")
+DB_USER = os.environ.get("DB_USER", "admin_automacoes")
+DB_PASSWORD = os.environ.get("DB_PASSWORD")
+
+
+# =========================================================================
+# Pasta compartilhada (onde ficam os PDFs prontos pra portaria imprimir)
+# =========================================================================
+PASTA_COMPARTILHADA = os.environ.get("PASTA_COMPARTILHADA", r"\\servidor\compartilhada")
+
+
+# =========================================================================
+# Titulos/textos usados na automacao de faturamento do FLEX
+# =========================================================================
+# Local de Pagamento e Portador sao fixos, conforme o manual "Carregamentos
+# MHA 2025.pdf". Especie (documento) depende da unidade/tipo de operacao -
+# ver ESPECIES_POR_UNIDADE mais abaixo.
+LOCAL_PGTO_FATURAMENTO = "002"
+PORTADOR_FATURAMENTO = "015"
+
+
+
+
+UNIDADES_DOC_8030 = [
+    "101",
+    "102",
+    "103",
+    "104",
+    "201",
+    "202",
+    "301",
+    "401",
+    "402",
+    "403",
+    "405",
+    "406",
+    "407",
+    "410",
+    "411"
+]
+
+
+UNIDADES_DOC_8050 = [
+    "007",
+    "008",
+    "009",
+    "010",
+    "011",
+    "012",
+    "013",
+    "014",
+    "015",
+    "016",
+    "017",
+    "018",
+    "019",
+    "020",
+    "021"
+]
+
+
+def documento_por_loja(loja) -> str:
+    """Retorna o documento do FLEX ("8030" ou "8050") para a loja informada.
+
+    Aceita "19", 19 ou "019": tudo vira 3 digitos ("019") antes de comparar
+    com as listas. Se a loja nao estiver em nenhuma lista, levanta erro em
+    vez de chutar um documento (e nota fiscal, nao pode faturar errado).
+    """
+    codigo = str(loja).strip().zfill(3)
+    if codigo in UNIDADES_DOC_8030:
+        return "8030"
+    if codigo in UNIDADES_DOC_8050:
+        return "8050"
+    raise ValueError(f"Loja {codigo} nao esta em UNIDADES_DOC_8030 nem em UNIDADES_DOC_8050")
