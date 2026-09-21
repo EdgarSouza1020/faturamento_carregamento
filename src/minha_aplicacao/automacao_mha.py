@@ -1,4 +1,6 @@
 """Automacao de login no sistema MHA - ArMHAzena."""
+import shutil
+import tempfile
 import time
 import unicodedata
 from datetime import datetime
@@ -8,6 +10,7 @@ from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.chrome.webdriver import WebDriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -39,6 +42,17 @@ def criar_driver(headless: bool | None = None) -> WebDriver:
     options.add_argument("--window-size=1280,900")
     if headless:
         options.add_argument("--headless=new")
+    # PDF baixa direto em vez de abrir no visualizador do Chrome; a pasta de
+    # destino e definida a cada exportacao (ver _exportar_pdf_do_visualizador).
+    options.add_experimental_option(
+        "prefs",
+        {
+            "download.prompt_for_download": False,
+            "plugins.always_open_pdf_externally": True,
+            # Sem isso o Chrome trava o 2o download automatico do mesmo site.
+            "profile.default_content_setting_values.automatic_downloads": 1,
+        },
+    )
     return WebDriver(options=options)
 
 
@@ -156,6 +170,163 @@ def verificar_liberacao_e_pegar_placa(driver: WebDriver, romaneio: str) -> str |
     if veiculo and _normalizar(veiculo["status"]) == STATUS_SAIDA_LIBERADA:
         return veiculo["placa"]
     return None
+
+
+CLIENTE_DEPOSITANTE = "1"
+NOME_PDF_VISUALIZADOR = "CrystalReportViewer1.pdf"
+PAUSA_CARREGAR_RELATORIO = 1
+
+
+def _selecionar_veiculo_do_romaneio(driver: WebDriver, romaneio: str) -> None:
+    """Na tela de Romaneio de Saida, preenche o cliente e abre o romaneio."""
+    abrir_tela(driver, PAGINA_ROMANEIO_SAIDA)
+    driver.find_element(By.ID, "CDPCODIGOTextBox").send_keys(CLIENTE_DEPOSITANTE, Keys.TAB)
+    time.sleep(2)  # a tela recarrega ao sair do campo
+
+    driver.switch_to.default_content()
+    driver.switch_to.frame(FRAME_PRINCIPAL)
+    linhas = driver.find_elements(By.CSS_SELECTOR, f"#{TABELA_VEICULOS} tr")
+    for linha in linhas[1:]:
+        celulas = [c.text.strip() for c in linha.find_elements(By.TAG_NAME, "td")]
+        if len(celulas) > 10 and celulas[10] == str(romaneio).strip():
+            linha.find_element(By.CSS_SELECTOR, "input[type=image]").click()
+            WebDriverWait(driver, 20).until(
+                EC.presence_of_element_located((By.ID, "GridView1"))
+            )
+            return
+    raise LookupError(f"Romaneio {romaneio} nao encontrado na lista de veiculos do MHA")
+
+
+def _exportar_pdf_do_visualizador(driver: WebDriver, destino: Path, tentativas: int = 3) -> Path:
+    """Na janela do relatorio (Crystal Reports), faz Imprimir > Exportar (PDF).
+
+    Baixa o PDF para uma pasta temporaria curta (o caminho da pasta final pode
+    passar do limite de 260 caracteres do Windows, e o Chrome nao grava nesse
+    caso) e depois move para `destino`. Retorna o caminho do PDF salvo.
+
+    Se o clique em Exportar vier antes do relatorio terminar de carregar, o
+    download fica preso; nesse caso recarrega o visualizador e tenta de novo.
+    """
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    pasta_temp = Path(tempfile.mkdtemp(prefix="mha_"))
+    espera = WebDriverWait(driver, 30)
+
+    try:
+        for tentativa in range(1, tentativas + 1):
+            pasta_tentativa = pasta_temp / str(tentativa)
+            pasta_tentativa.mkdir(parents=True, exist_ok=True)
+            driver.execute_cdp_cmd(
+                "Browser.setDownloadBehavior",
+                {"behavior": "allow", "downloadPath": str(pasta_tentativa)},
+            )
+
+            time.sleep(PAUSA_CARREGAR_RELATORIO)
+            espera.until(
+                EC.element_to_be_clickable((By.ID, "CrystalReportViewer1_toptoolbar_print"))
+            ).click()
+            espera.until(
+                EC.element_to_be_clickable((By.CSS_SELECTOR, "a[id$='_dialog_submitBtn']"))
+            ).click()
+
+            baixado = pasta_tentativa / NOME_PDF_VISUALIZADOR
+            fim = time.time() + 20
+            while time.time() < fim:
+                if (
+                    baixado.exists()
+                    and not list(pasta_tentativa.glob("*.crdownload"))
+                    and baixado.stat().st_size > 0
+                ):
+                    if destino.exists():
+                        destino.unlink()
+                    shutil.move(str(baixado), str(destino))
+                    return destino
+                time.sleep(0.5)
+
+            driver.refresh()  # download preso: recarrega o visualizador e tenta de novo
+
+        raise TimeoutException(f"PDF nao foi baixado apos {tentativas} tentativas: {destino.name}")
+    finally:
+        shutil.rmtree(pasta_temp, ignore_errors=True)
+
+
+def _abrir_relatorio_e_exportar(driver: WebDriver, clicar, destino: Path) -> Path:
+    """Executa `clicar()` (que abre o relatorio numa janela nova), exporta e fecha.
+
+    `clicar` e uma funcao sem argumentos que faz o clique no botao/link.
+    """
+    janela_original = driver.current_window_handle
+    janelas_antes = set(driver.window_handles)
+
+    clicar()
+    WebDriverWait(driver, 30).until(lambda d: len(d.window_handles) > len(janelas_antes))
+    nova = (set(driver.window_handles) - janelas_antes).pop()
+
+    driver.switch_to.window(nova)
+    try:
+        return _exportar_pdf_do_visualizador(driver, destino)
+    finally:
+        driver.close()
+        driver.switch_to.window(janela_original)
+
+
+def gerar_pdf_romaneio(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
+    """Gera o 'Romaneio de Acompanhamento de Carga' e salva romaneio.pdf."""
+    destino = Path(pasta_destino) / "romaneio.pdf"
+    try:
+        _selecionar_veiculo_do_romaneio(driver, romaneio)
+        # Marca as lojas do romaneio (cada uma vira uma secao no relatorio).
+        for caixa in driver.find_elements(By.CSS_SELECTOR, "#GridView1 input[id$=chkbxItem]"):
+            if not caixa.is_selected():
+                caixa.click()
+        return _abrir_relatorio_e_exportar(
+            driver,
+            lambda: driver.find_element(By.ID, "btnGerarRelatorio").click(),
+            destino,
+        )
+    except Exception:
+        capturar_evidencia_erro(driver, "falha_gerar_romaneio")
+        raise
+
+
+PAGINA_VALE_PALLET = "frmValePalletGerencial.aspx?Titulo=Gerenciar Vale Pallet"
+GRADE_VALE_PALLET = "ValePalletGridView"
+# Link "Imprimir" de cada vale (New$N). O link "Cancelar" (Delete$N) fica logo
+# ao lado e NUNCA pode ser clicado pelo robo - por isso filtramos pelo href.
+LINKS_IMPRIMIR_VALE = f"#{GRADE_VALE_PALLET} a[href*='New$']"
+
+
+def _linhas_do_vale_pallet(driver: WebDriver):
+    driver.switch_to.default_content()
+    driver.switch_to.frame(FRAME_PRINCIPAL)
+    return driver.find_elements(By.CSS_SELECTOR, LINKS_IMPRIMIR_VALE)
+
+
+def gerar_pdf_vale_pallet(driver: WebDriver, romaneio: str, pasta_destino) -> Path | None:
+    """Gera o 'Recibo de Entrega de Pallets' do romaneio e salva vale_pallet.pdf.
+
+    O PDF gerado por QUALQUER linha "Imprimir" ja traz o recibo de todas as
+    lojas do romaneio (uma pagina por loja). Por isso clicamos so no primeiro.
+    Retorna None se o romaneio nao tem nenhum vale pallet.
+    """
+    destino = Path(pasta_destino) / "vale_pallet.pdf"
+    try:
+        abrir_tela(driver, PAGINA_VALE_PALLET)
+        driver.find_element(By.ID, "chkCopCodigo").click()
+        driver.find_element(By.ID, "txtCopCodigoDe").send_keys(str(romaneio))
+        driver.find_element(By.ID, "txtCopCodigoAte").send_keys(str(romaneio))
+        driver.find_element(By.ID, "PesquisarButton").click()
+        time.sleep(4)  # a pesquisa recarrega a tela; a grade so existe se houver vales
+
+        if not _linhas_do_vale_pallet(driver):
+            return None
+
+        return _abrir_relatorio_e_exportar(
+            driver, lambda: _linhas_do_vale_pallet(driver)[0].click(), destino
+        )
+    except Exception:
+        capturar_evidencia_erro(driver, "falha_gerar_vale_pallet")
+        raise
 
 
 if __name__ == "__main__":
