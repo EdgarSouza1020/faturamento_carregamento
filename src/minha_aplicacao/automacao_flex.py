@@ -42,8 +42,8 @@ def fazer_login(app):
     send_keys(config.SENHA_FLEX)
     _esperar(2)
     send_keys("{ENTER}")
-    print("Aguarda 10s até aparecer a janela de e-mail")
-    _esperar(10)
+    print("Aguarda 5s até aparecer a janela de e-mail")
+    _esperar(5)
     print("Aperta ESC pra fechar a janela de e-mail")
     send_keys("{ESC}")
     print("Espera 30seg pra ver se aparece a msg de atualização de sistema")
@@ -56,14 +56,19 @@ def fazer_login(app):
     janela_principal = app.window(title_re="RP One.*", class_name="TFHome")
     janela_principal.wait("visible", timeout=90)
     print("Login do flex Concluído!")
-    
-    
-def faturar(loja) -> None:
-    """Acessa o documento (8030 ou 8050) correspondente a loja informada"""
+    print("Aperta ESC de precaução")
+    send_keys("{ESC}")
+    send_keys("{ESC}")
+    send_keys("{ESC}")
+
+
+   
+def faturar(loja, carregamento) -> None:
+    """Acessa o documento (8030 ou 8050) da loja e preenche o carregamento"""
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
     _esperar(4)
-    
+
     print(f"Acessando documento: {num_documento}")
     # Chapeuzinho é o CTRL
     send_keys("^d")
@@ -71,4 +76,11 @@ def faturar(loja) -> None:
     send_keys(num_documento)
     _esperar(2)
     send_keys("{ENTER}")
+    send_keys("{ENTER}")
+    _esperar(2)
+    send_keys("002")
+    _esperar(1)
+    send_keys("{ENTER}")
+    print(f"Digitando o carregamento: {carregamento}")
+    send_keys(str(carregamento))
     send_keys("{ENTER}")

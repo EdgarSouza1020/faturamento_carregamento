@@ -59,11 +59,20 @@ def etapa_gerar_documentos_mha(driver):
 def etapa_faturar(app):
     for info in db.buscar_romaneios_prontos_para_faturar():
         pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
+
+        # A tela do FLEX abre 1x por carregamento e fatura todos os pedidos
+        # daquele carregamento juntos - por isso agrupamos antes de chamar.
+        por_carregamento: dict[str, list[dict]] = {}
         for pedido in pedidos:
-            nf_numero = automacao_flex.faturar_pedido(app, pedido)
-            if nf_numero:
-                db.marcar_pedido_faturado(pedido["id"], nf_numero)
-                print(f"[flex] Pedido {pedido['pedido']} faturado, NF {nf_numero}")
+            por_carregamento.setdefault(pedido["carregamento"], []).append(pedido)
+
+        for carregamento, pedidos_do_carregamento in por_carregamento.items():
+            notas = automacao_flex.faturar_carregamento(app, carregamento, pedidos_do_carregamento)
+            for pedido in pedidos_do_carregamento:
+                nf_numero = notas.get(pedido["pedido"])
+                if nf_numero:
+                    db.marcar_pedido_faturado(pedido["id"], nf_numero)
+                    print(f"[flex] Pedido {pedido['pedido']} faturado, NF {nf_numero}")
 
 
 def etapa_listagem(driver):
@@ -78,9 +87,9 @@ def etapa_montar_arquivo_final():
     for info in db.buscar_romaneios_prontos_para_arquivo_final():
         pasta = Path(info["pasta_destino"])
 
-        # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
-        # pasta (um arquivo por nota, prefixo "nf_"). Ver TODO em
-        # automacao_flex.faturar_pedido sobre como esse PDF e gerado.
+        # As NFs em PDF devem ser salvas pelo automacao_flex.py dentro dessa
+        # mesma pasta (um arquivo por nota, prefixo "nf_"). Ainda em aberto:
+        # como a NF sai em PDF (ver conversa sobre isso).
         notas_pdf = sorted(pasta.glob("nf_*.pdf"))
         if not notas_pdf:
             continue  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
@@ -123,8 +132,7 @@ def main():
     automacao_mha.fazer_login(driver)
 
     app = automacao_flex.abrir_flex()
-    automacao_flex.fazer_login(app)
-    automacao_flex.fechar_possivel_aviso_atualizacao()
+    automacao_flex.fazer_login(app)  # ja trata o aviso de e-mail/atualizacao
 
     try:
         while True:
