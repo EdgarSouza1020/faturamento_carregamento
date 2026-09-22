@@ -79,13 +79,13 @@ PASTA_COMPARTILHADA = os.environ.get("PASTA_COMPARTILHADA", r"\\servidor\compart
 
 
 # =========================================================================
-# Titulos/textos usados na automacao de faturamento do FLEX
+# PREENCHIMENTOS FIXOS FATURAR NO FLEX
 # =========================================================================
-# Local de Pagamento e Portador sao fixos, conforme o manual "Carregamentos
-# MHA 2025.pdf". Especie (documento) depende da unidade/tipo de operacao -
-# ver ESPECIES_POR_UNIDADE mais abaixo.
-LOCAL_PGTO_FATURAMENTO = "002"
-PORTADOR_FATURAMENTO = "015"
+UNIDADE_FATURAMENTO = "002"
+# ESPECIE = "3590"
+# LOCAL_PGTO = "002"
+# PORTADOR_FATURAMENTO = "015"
+
 
 
 

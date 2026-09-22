@@ -329,6 +329,54 @@ def gerar_pdf_vale_pallet(driver: WebDriver, romaneio: str, pasta_destino) -> Pa
         raise
 
 
+PAGINA_PORTARIA_SAIDA = "frmPortariaSaida.aspx?Titulo=Saida (Depósito)"
+
+
+def confirmar_acao_critica(mensagem: str) -> None:
+    """Pausa a automacao e espera Enter antes de uma acao sem volta facil.
+
+    Usado antes do "Salvar" da portaria (e do "Gravar" no FLEX) enquanto
+    estamos validando a automacao com carregamentos de verdade. Ctrl+C em
+    vez de Enter aborta sem executar a acao.
+    """
+    input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
+
+
+def confirmar_saida_portaria(driver: WebDriver, placa: str, pedir_confirmacao: bool = True) -> None:
+    """Registra a saida do deposito (Controle de Portaria > Saida (Deposito)).
+
+    Preenche Peso Saida e Km Saida com 0 (igual o manual) e clica em
+    'Salvar (Confirmar Saida do Deposito)'. Essa acao fecha o ciclo do
+    romaneio no MHA e NAO tem volta facil - por isso, por padrao, pede
+    confirmacao manual antes do clique final.
+    """
+    try:
+        abrir_tela(driver, PAGINA_PORTARIA_SAIDA)
+        driver.find_element(By.ID, "chkPlaca").click()
+        driver.find_element(By.ID, "txtPlaca").send_keys(str(placa))
+        driver.find_element(By.ID, "btnPesquisar").click()
+
+        WebDriverWait(driver, 20).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, "input[type=image][alt=Selecionar]"))
+        ).click()
+
+        WebDriverWait(driver, 20).until(
+            EC.presence_of_element_located((By.ID, "txtpesosaida"))
+        )
+        driver.find_element(By.ID, "txtpesosaida").send_keys("0")
+        driver.find_element(By.ID, "txtKmSaida").send_keys("0")
+
+        if pedir_confirmacao:
+            confirmar_acao_critica(
+                f"Confere a tela do MHA: placa {placa}, Peso Saida e Km Saida = 0."
+            )
+
+        driver.find_element(By.ID, "btnSalvar").click()
+    except Exception:
+        capturar_evidencia_erro(driver, "falha_confirmar_saida_portaria")
+        raise
+
+
 if __name__ == "__main__":
     driver_mha = criar_driver()
     try:

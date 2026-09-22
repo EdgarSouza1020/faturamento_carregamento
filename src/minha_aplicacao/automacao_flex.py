@@ -1,5 +1,7 @@
 """Automacao RPA do ERP FLEX (via pywinauto)."""
 import time
+from datetime import datetime
+from pathlib import Path
 
 # Application (abre o programa)
 from pywinauto import Application
@@ -8,6 +10,8 @@ from pywinauto import Application
 from pywinauto.keyboard import send_keys
 
 import config
+
+PASTA_CHECKPOINTS = Path(__file__).resolve().parents[2] / "checkpoints"
 
 
 def _esperar(segundos: float) -> None:
@@ -63,7 +67,29 @@ def fazer_login(app):
 
 
    
-def faturar(loja, carregamento) -> None:
+def capturar_checkpoint(app, nome: str) -> Path:
+    """Salva um screenshot da janela atual do FLEX, pra conferir visualmente
+    se os campos foram preenchidos certo antes de seguir pra proxima etapa.
+    """
+    PASTA_CHECKPOINTS.mkdir(exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    caminho = PASTA_CHECKPOINTS / f"{timestamp}_{nome}.png"
+    app.top_window().capture_as_image().save(str(caminho))
+    print(f"Checkpoint salvo em: {caminho}")
+    return caminho
+
+
+def confirmar_acao_critica(mensagem: str) -> None:
+    """Pausa a automacao e espera Enter antes de uma acao sem volta facil.
+
+    Usado antes do "Gravar" (e no MHA, antes do "Salvar" da portaria)
+    enquanto estamos validando a automacao com carregamentos de verdade.
+    Ctrl+C em vez de Enter aborta sem executar a acao.
+    """
+    input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
+
+
+def faturar(app, loja, carregamento) -> None:
     """Acessa o documento (8030 ou 8050) da loja e preenche o carregamento"""
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
@@ -78,9 +104,44 @@ def faturar(loja, carregamento) -> None:
     send_keys("{ENTER}")
     send_keys("{ENTER}")
     _esperar(2)
-    send_keys("002")
+    print("Preenchendo Unidade 002")
+    send_keys(config.UNIDADE_FATURAMENTO)
     _esperar(1)
     send_keys("{ENTER}")
     print(f"Digitando o carregamento: {carregamento}")
     send_keys(str(carregamento))
     send_keys("{ENTER}")
+    _esperar(1)
+    print("Pula Data Mvto")
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Pula dt Emissão")
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Pula Dt Saída")
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Seleciona 1º opção de Espécie")
+    send_keys("{ENTER}")
+    _esperar(1)
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Seleciona 1º opção de L Pgto")
+    send_keys("{ENTER}")
+    _esperar(1)
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Seleciona 1º opção de Portador")
+    send_keys("{ENTER}")
+    _esperar(1)
+    send_keys("{ENTER}")
+    _esperar(1)
+
+    capturar_checkpoint(app, f"cabecalho_{carregamento}")
+
+    # TODO: a partir daqui ainda falta -
+    #   1) marcar "Gerar = Sim" nos pedidos pendentes da grade
+    #   2) confirmar_acao_critica(...) antes do Gravar (deixei pronta acima)
+    #   3) clicar em "Gravar" e confirmar o dialogo "Sim"
+    #   4) capturar o numero da NF gerada
+
