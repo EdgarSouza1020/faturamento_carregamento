@@ -89,8 +89,29 @@ def confirmar_acao_critica(mensagem: str) -> None:
     input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
 
 
+def _finalizar_cabecalho_8030() -> None:
+    """Campos finais do cabecalho no documento 8030: L Pgto e Portador"""
+    print("Seleciona 1º opção de L Pgto")
+    send_keys("{ENTER}")
+    _esperar(1)
+    send_keys("{ENTER}")
+    _esperar(1)
+    print("Seleciona 1º opção de Portador")
+    send_keys("{ENTER}")
+    _esperar(1)
+    send_keys("{ENTER}")
+    _esperar(1)
+
+
+def _finalizar_cabecalho_8050() -> None:
+    """Campo final do cabecalho no documento 8050: so a Observação"""
+    print("Enter na Observação")
+    send_keys("{ENTER}")
+    _esperar(1)
+
+
 def faturar(app, loja, carregamento) -> None:
-    """Acessa o documento (8030 ou 8050) da loja e preenche o carregamento"""
+    """Acessa o documento (8030 ou 8050) da loja e preenche o cabecalho"""
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
     _esperar(4)
@@ -126,16 +147,14 @@ def faturar(app, loja, carregamento) -> None:
     _esperar(1)
     send_keys("{ENTER}")
     _esperar(1)
-    print("Seleciona 1º opção de L Pgto")
-    send_keys("{ENTER}")
-    _esperar(1)
-    send_keys("{ENTER}")
-    _esperar(1)
-    print("Seleciona 1º opção de Portador")
-    send_keys("{ENTER}")
-    _esperar(1)
-    send_keys("{ENTER}")
-    _esperar(1)
+
+    # A partir daqui a sequencia de campos muda conforme o documento.
+    if num_documento == "8030":
+        _finalizar_cabecalho_8030()
+    elif num_documento == "8050":
+        _finalizar_cabecalho_8050()
+    else:
+        raise ValueError(f"Documento {num_documento} sem sequencia de teclas definida")
 
     capturar_checkpoint(app, f"cabecalho_{carregamento}")
 
@@ -144,4 +163,3 @@ def faturar(app, loja, carregamento) -> None:
     #   2) confirmar_acao_critica(...) antes do Gravar (deixei pronta acima)
     #   3) clicar em "Gravar" e confirmar o dialogo "Sim"
     #   4) capturar o numero da NF gerada
-
