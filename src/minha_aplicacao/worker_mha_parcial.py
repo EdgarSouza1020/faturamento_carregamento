@@ -26,8 +26,11 @@ def main() -> None:
     print(f"Worker rodando - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
     try:
         while True:
-            etapa_verificar_liberacao(driver)
-            etapa_gerar_documentos_mha(driver)
+            try:
+                etapa_verificar_liberacao(driver)
+                etapa_gerar_documentos_mha(driver)
+            except Exception as erro:  # nao deixa o worker morrer por 1 erro
+                print(f"[worker] Erro no ciclo: {erro!r}")
             time.sleep(INTERVALO_SEGUNDOS)
     except KeyboardInterrupt:
         print("Parando...")

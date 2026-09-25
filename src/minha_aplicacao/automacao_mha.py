@@ -177,6 +177,10 @@ NOME_PDF_VISUALIZADOR = "CrystalReportViewer1.pdf"
 PAUSA_CARREGAR_RELATORIO = 1
 
 
+class RomaneioForaDaLista(LookupError):
+    """O romaneio nao aparece mais em "Veiculos Disponiveis" (o caminhao ja saiu)."""
+
+
 def _selecionar_veiculo_do_romaneio(driver: WebDriver, romaneio: str) -> None:
     """Na tela de Romaneio de Saida, preenche o cliente e abre o romaneio."""
     abrir_tela(driver, PAGINA_ROMANEIO_SAIDA)
@@ -194,7 +198,7 @@ def _selecionar_veiculo_do_romaneio(driver: WebDriver, romaneio: str) -> None:
                 EC.presence_of_element_located((By.ID, "GridView1"))
             )
             return
-    raise LookupError(f"Romaneio {romaneio} nao encontrado na lista de veiculos do MHA")
+    raise RomaneioForaDaLista(f"Romaneio {romaneio} nao encontrado na lista de veiculos do MHA")
 
 
 def _exportar_pdf_do_visualizador(driver: WebDriver, destino: Path, tentativas: int = 3) -> Path:

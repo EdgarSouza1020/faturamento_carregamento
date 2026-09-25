@@ -71,6 +71,15 @@ def marcar_liberado(fila_id, placa):
     )
 
 
+def marcar_saiu_do_mha(fila_id):
+    """O caminhao ja saiu da lista do MHA (processo feito na mao): nenhuma
+    etapa seguinte deve mais tentar este romaneio."""
+    _executar(
+        "UPDATE fila_faturamento SET status_liberacao = 'saiu_do_mha', atualizado_em = now() WHERE id = %s",
+        (fila_id,),
+    )
+
+
 def incrementar_tentativa_liberacao(fila_id):
     _executar(
         """
