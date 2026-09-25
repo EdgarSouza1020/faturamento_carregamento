@@ -2,11 +2,11 @@
 esta pronto (login + abrir tela do documento + preencher cabecalho +
 marcar "Sim" na coluna Gerar de todas as linhas).
 
-Para no checkpoint (screenshot) - ainda NAO clica em Gravar, entao e
-seguro rodar sem risco de gerar nota fiscal errada.
+Roda o fluxo completo. Antes do Gravar (gera NF de verdade) pede confirmacao
+(Ctrl+C aborta). Use --sem-gravar para parar no checkpoint, sem risco.
 
 Uso:
-    python testar_flex.py <loja> <carregamento> [pedidos_esperados]
+    python testar_flex.py <loja> <carregamento> [pedidos_esperados] [--sem-gravar]
 
 `pedidos_esperados` e opcional: se informado, o script avisa quando a tabela
 do FLEX tiver quantidade de linhas diferente.
@@ -16,22 +16,36 @@ Ex: python testar_flex.py 403 550541
 import sys
 
 import automacao_flex as flex
+import db
 
 
 def main() -> None:
-    if len(sys.argv) < 3:
-        print("Uso: python testar_flex.py <loja> <carregamento> [pedidos_esperados]")
+    argumentos = [a for a in sys.argv[1:] if a != "--sem-gravar"]
+    gravar = "--sem-gravar" not in sys.argv
+    if len(argumentos) < 2:
+        print("Uso: python testar_flex.py <loja> <carregamento> [pedidos_esperados] [--sem-gravar]")
         return
-    loja, carregamento = sys.argv[1], sys.argv[2]
-    esperados = int(sys.argv[3]) if len(sys.argv) > 3 else None
+    loja, carregamento = argumentos[0], argumentos[1]
+    esperados = int(argumentos[2]) if len(argumentos) > 2 else None
+
+    # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio)
+    pasta = db.buscar_pasta_destino_do_carregamento(carregamento)
+    if pasta is None:
+        print(f"[AVISO] Nao achei a pasta do carregamento {carregamento} no banco - usando a pasta padrao.")
+    else:
+        print(f"Notas serao salvas em: {pasta}")
 
     app = flex.abrir_flex()
     flex.fazer_login(app)
-    flex.faturar(app, loja, carregamento, esperados)
+    arquivos = flex.faturar(app, loja, carregamento, esperados, pasta_destino=pasta, gravar=gravar)
 
     print()
-    print("Terminou o que ja esta pronto (parou no checkpoint, sem Gravar).")
-    print("Confere o screenshot na pasta checkpoints/ e a tela do FLEX.")
+    if gravar:
+        print(f"Terminou. {len(arquivos)} PDF(s) salvo(s):")
+        for arquivo in arquivos:
+            print(f"  {arquivo}")
+    else:
+        print("Parou no checkpoint, sem Gravar. Confere o screenshot em checkpoints/.")
 
 
 if __name__ == "__main__":

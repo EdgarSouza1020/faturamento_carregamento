@@ -25,7 +25,7 @@ def main() -> None:
 
     app = flex.abrir_flex()
     flex.fazer_login(app)
-    flex.faturar(app, loja, carregamento)
+    flex.faturar(app, loja, carregamento, gravar=False)
 
     flex.PASTA_CHECKPOINTS.mkdir(exist_ok=True)
     saida = flex.PASTA_CHECKPOINTS / f"controles_grade_{carregamento}.txt"

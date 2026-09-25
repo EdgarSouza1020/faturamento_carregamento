@@ -226,6 +226,22 @@ def buscar_romaneios_prontos_para_notificar():
 # Itens (fila_faturamento_pedidos) - um pedido/carrinho por linha
 # ---------------------------------------------------------------------------
 
+def buscar_pasta_destino_do_carregamento(carregamento):
+    """Pasta (<placa>_<romaneio>) onde o MHA salvou romaneio e vale pallet do
+    romaneio que contem esse carregamento. None se nao achar."""
+    linhas = _executar(
+        """
+        SELECT DISTINCT f.pasta_destino
+        FROM fila_faturamento f
+        INNER JOIN fila_faturamento_pedidos p ON p.fila_id = f.id
+        WHERE p.carregamento = %s AND f.pasta_destino IS NOT NULL
+        """,
+        (str(carregamento),),
+        retornar=True,
+    )
+    return linhas[0]["pasta_destino"] if len(linhas) == 1 else None
+
+
 def buscar_pedidos_pendentes_de_faturamento(fila_id):
     return _executar(
         """
