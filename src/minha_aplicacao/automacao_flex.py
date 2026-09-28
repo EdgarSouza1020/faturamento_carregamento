@@ -37,6 +37,36 @@ def _esperar_com_contagem(segundos: float, motivo: str) -> None:
     print(f"\r{motivo}: concluido.{' ' * 20}")
 
 
+def _aguardar_dialogo_do_flex(app, ignorar: set, timeout: float, motivo: str):
+    """Espera ate aparecer uma janela do Flex diferente das listadas em
+    `ignorar` (ex: a janela principal do documento) - sinal de que um
+    dialogo novo apareceu (confirmacao, aviso etc), em vez de um tempo fixo.
+
+    Usa isso no lugar de _esperar_com_contagem quando o tempo de
+    processamento do Flex varia (ex: depende da quantidade de linhas do
+    carregamento) - assim a automacao segue assim que o dialogo aparece,
+    sem esperar o tempo maximo toda vez. `timeout` continua sendo o teto de
+    seguranca, caso o dialogo esperado nunca apareca.
+
+    Retorna o handle da janela nova (uso pra "ignorar" ela tambem na espera
+    seguinte, ate ela realmente fechar).
+    """
+    limite = time.monotonic() + timeout * config.FATOR_ESPERA
+    while time.monotonic() < limite:
+        try:
+            atual = app.top_window().handle
+        except Exception:
+            atual = None
+        if atual is not None and atual not in ignorar:
+            print()
+            return atual
+        restante = int(limite - time.monotonic())
+        print(f"\r{motivo}: aguardando (max {restante}s) ", end="", flush=True)
+        time.sleep(1)
+    print()
+    raise RuntimeError(f"{motivo}: nenhum dialogo novo apareceu em {timeout}s")
+
+
 def abrir_flex():
     """Executa o .exe do FLEX"""
     print("Abrindo o Flex...")
@@ -342,22 +372,32 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
         f"Carregamento {carregamento}: a tabela esta com todas as linhas em 'Sim'. "
         "Vai clicar em Gravar (gera a nota fiscal de verdade).",
     )
-    _gravar_e_gerar_documentos()
+    _gravar_e_gerar_documentos(app)
 
     if pasta_destino is None:
         pasta_destino = Path(config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
     return _imprimir_documentos(carregamento, Path(pasta_destino), quantidade_esperada)
 
 
-def _gravar_e_gerar_documentos() -> None:
+def _gravar_e_gerar_documentos(app) -> None:
     """Gravar -> confirma geracao -> fecha os avisos, ate voltar a tela inicial"""
+    janela_documento = app.top_window().handle
     _esperar(5)
     print("Clica em Gravar")
     send_keys("%+g")
-    _esperar_com_contagem(300, "Esperando concluir a gravacao")
+
+    dialogo_confirmacao = _aguardar_dialogo_do_flex(
+        app, {janela_documento}, 300, "Esperando aparecer a confirmacao de geracao"
+    )
     print("Confirma Geracao? (SIM)")
     send_keys("{ENTER}")
-    _esperar_com_contagem(300, "Esperando concluir a geracao")
+
+    _aguardar_dialogo_do_flex(
+        app,
+        {janela_documento, dialogo_confirmacao},
+        300,
+        "Esperando concluir a geracao dos documentos",
+    )
     print("Aperta Enter no pop-up (Documentos Gerados!)")
     send_keys("{ENTER}")
     print("Confirma Impressao? (NAO)")
