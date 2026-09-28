@@ -9,8 +9,10 @@ from pywinauto import Application, Desktop
 # send_keys (manda teclas pro Windows)
 from pywinauto.keyboard import send_keys
 import pywintypes
+import win32api
 import win32clipboard
 import win32con
+import win32gui
 from PIL import ImageChops
 
 import config
@@ -26,6 +28,27 @@ ESPERA_PROXIMA_NOTA_SEGUNDOS = 60
 def _esperar(segundos: float) -> None:
     """Multiplica os segundos pelo fator espera"""
     time.sleep(segundos * config.FATOR_ESPERA)
+
+
+def _forcar_foco_no_flex(app) -> None:
+    """Traz a janela do Flex pra frente e garante que ela fica com o foco.
+
+    O app.top_window().set_focus() do pywinauto (backend UIA) so chama o
+    SetFocus() da UI Automation, que e fraco: nao "rouba" o foco de outro
+    processo de verdade. Depois de um input() no terminal (ex: as
+    confirmacoes antes do Gravar), quem esta em primeiro plano no Windows e
+    o terminal, nao o Flex - e o SetFocus() da UIA sozinho nao resolve isso.
+
+    Por isso usamos win32gui.SetForegroundWindow direto (mais forte), com um
+    Alt de mentirinha antes: o Windows so deixa OUTRO processo roubar o
+    foco em primeiro plano depois de uma tecla como essa (e uma restricao
+    de seguranca do proprio Windows, nao um bug nosso).
+    """
+    hwnd = app.top_window().handle
+    win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+    win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+    win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+    win32gui.SetForegroundWindow(hwnd)
 
 
 def _esperar_com_contagem(segundos: float, motivo: str) -> None:
@@ -140,7 +163,7 @@ def confirmar_acao_critica(app, mensagem: str) -> None:
     continuar (senao os proximos comandos "vazam" pro terminal).
     """
     input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
-    app.top_window().set_focus()
+    _forcar_foco_no_flex(app)
     _esperar(1)  # da tempo do Windows terminar a troca de foco
 
 
