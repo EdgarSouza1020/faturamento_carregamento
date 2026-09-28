@@ -384,6 +384,15 @@ def _imprimir_documentos(carregamento, pasta_destino: Path, quantidade_esperada=
     _esperar(2)
     print("Enter pra confirmar todas as lojas")
     send_keys("{ENTER}")
+    _esperar(2)
+    print("Clica em NÃO no aviso pra reenviar e-mail")
+    send_keys("{RIGHT}")
+    _esperar(2)
+    send_keys("{ENTER}")
+    _esperar(2)
+    print("Aperta Enter no aviso final")
+    send_keys("{ENTER}")
+    _esperar(2)
     return _salvar_notas_em_pdf(carregamento, pasta_destino, quantidade_esperada)
 
 
