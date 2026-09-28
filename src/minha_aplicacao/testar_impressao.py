@@ -6,9 +6,16 @@ antes (a nota fiscal ja existe no Flex - "Impressao de Documento" so
 reimprime o que ja foi gerado).
 
 Uso:
-    python testar_impressao.py <carregamento> [pedidos_esperados]
+    python testar_impressao.py <carregamento> [pedidos_esperados] [--descobrir]
+
+--descobrir: para assim que a janela de salvar aparecer e so salva a arvore
+de controles dela em checkpoints/controles_janela_salvar.txt - NAO escreve
+nem clica em nada. Uso pra descobrir os campos certos (nome do arquivo,
+pasta) sem risco de sobrescrever um arquivo por engano. Depois, feche a
+janela manualmente (Cancelar, NAO Salvar).
 
 Ex: python testar_impressao.py 550541
+Ex: python testar_impressao.py 550541 --descobrir
 """
 import sys
 from pathlib import Path
@@ -18,11 +25,13 @@ import db
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print("Uso: python testar_impressao.py <carregamento> [pedidos_esperados]")
+    descobrir = "--descobrir" in sys.argv
+    argumentos = [a for a in sys.argv[1:] if a != "--descobrir"]
+    if len(argumentos) < 1:
+        print("Uso: python testar_impressao.py <carregamento> [pedidos_esperados] [--descobrir]")
         return
-    carregamento = sys.argv[1]
-    esperados = int(sys.argv[2]) if len(sys.argv) > 2 else None
+    carregamento = argumentos[0]
+    esperados = int(argumentos[1]) if len(argumentos) > 1 else None
 
     # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio)
     pasta = db.buscar_pasta_destino_do_carregamento(carregamento)
@@ -41,7 +50,10 @@ def main() -> None:
     flex._forcar_foco_no_flex(app)
     flex._esperar(1)
 
-    arquivos = flex._imprimir_documentos(carregamento, Path(pasta), esperados)
+    arquivos = flex._imprimir_documentos(app, carregamento, Path(pasta), esperados, modo_descoberta=descobrir)
+
+    if descobrir:
+        return
 
     print()
     print(f"Terminou. {len(arquivos)} PDF(s) salvo(s):")

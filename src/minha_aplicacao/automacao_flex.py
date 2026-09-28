@@ -1,4 +1,5 @@
 """Automacao RPA do ERP FLEX (via pywinauto)."""
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -30,25 +31,30 @@ def _esperar(segundos: float) -> None:
     time.sleep(segundos * config.FATOR_ESPERA)
 
 
-def _forcar_foco_no_flex(app) -> None:
-    """Traz a janela do Flex pra frente e garante que ela fica com o foco.
+def _forcar_foco(janela) -> None:
+    """Traz `janela` (qualquer janela/dialogo do pywinauto) pra frente e
+    garante que ela fica com o foco de verdade.
 
-    O app.top_window().set_focus() do pywinauto (backend UIA) so chama o
-    SetFocus() da UI Automation, que e fraco: nao "rouba" o foco de outro
-    processo de verdade. Depois de um input() no terminal (ex: as
-    confirmacoes antes do Gravar), quem esta em primeiro plano no Windows e
-    o terminal, nao o Flex - e o SetFocus() da UIA sozinho nao resolve isso.
+    O .set_focus() do pywinauto (backend UIA) so chama o SetFocus() da UI
+    Automation, que e fraco: nao "rouba" o foco de outro processo de
+    verdade (ex: depois de um input() no terminal, quem esta em primeiro
+    plano no Windows e o terminal, nao o Flex).
 
     Por isso usamos win32gui.SetForegroundWindow direto (mais forte), com um
     Alt de mentirinha antes: o Windows so deixa OUTRO processo roubar o
     foco em primeiro plano depois de uma tecla como essa (e uma restricao
     de seguranca do proprio Windows, nao um bug nosso).
     """
-    hwnd = app.top_window().handle
+    hwnd = janela.handle
     win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
     win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
     win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
     win32gui.SetForegroundWindow(hwnd)
+
+
+def _forcar_foco_no_flex(app) -> None:
+    """Atalho de _forcar_foco pra janela principal (top_window) do Flex."""
+    _forcar_foco(app.top_window())
 
 
 def _esperar_com_contagem(segundos: float, motivo: str) -> None:
@@ -399,7 +405,7 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
 
     if pasta_destino is None:
         pasta_destino = Path(config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
-    return _imprimir_documentos(carregamento, Path(pasta_destino), quantidade_esperada)
+    return _imprimir_documentos(app, carregamento, Path(pasta_destino), quantidade_esperada)
 
 
 def _gravar_e_gerar_documentos(app) -> None:
@@ -435,7 +441,9 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar(1)
 
 
-def _imprimir_documentos(carregamento, pasta_destino: Path, quantidade_esperada=None) -> list[Path]:
+def _imprimir_documentos(
+    app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False
+) -> list[Path]:
     """Na tela inicial: Ctrl+I (Impressao de Documento), imprime o carregamento
     e salva cada nota em PDF em `pasta_destino`."""
     _esperar_com_contagem(8, "Aguardando a tela inicial")
@@ -463,30 +471,172 @@ def _imprimir_documentos(carregamento, pasta_destino: Path, quantidade_esperada=
     print("Aperta Enter no aviso final")
     send_keys("{ENTER}")
     _esperar(2)
-    return _salvar_notas_em_pdf(carregamento, pasta_destino, quantidade_esperada)
+    return _salvar_notas_em_pdf(app, carregamento, pasta_destino, quantidade_esperada, modo_descoberta)
 
 
-def _janela_salvar_pdf():
-    """Retorna a janela "Salvar como" se estiver aberta, senao None"""
-    janela = Desktop(backend="uia").window(title_re=TITULO_JANELA_SALVAR_PDF, visible_only=True)
-    return janela if janela.exists() else None
+def _janelas_visiveis():
+    """Todas as janelas de nivel superior visiveis no Windows agora"""
+    try:
+        return list(Desktop(backend="uia").windows(visible_only=True))
+    except Exception:
+        return []
 
 
-def _aguardar_janela_salvar(timeout: float):
+def _janelas_e_sub_janelas_do_flex(app):
+    """Janelas do proprio Flex (topo) + qualquer dialogo "enterrado" dentro
+    delas na arvore da UI Automation.
+
+    Alguns dialogos antigos (comum em apps Delphi/VB, que e o caso do Flex)
+    sao criados como "filhos" (owned) da janela principal em vez de janela
+    independente - nesse caso eles NAO aparecem numa busca so pelo nivel
+    superior do Desktop (Desktop().windows()), so dentro da arvore do
+    proprio app. Por isso procuramos nos dois lugares.
+    """
+    encontradas = []
+    try:
+        principais = list(app.windows(visible_only=False))
+    except Exception:
+        principais = []
+    for janela in principais:
+        encontradas.append(janela)
+        try:
+            encontradas.extend(janela.descendants(control_type="Window"))
+        except Exception:
+            pass
+    return encontradas
+
+
+def _titulo_bate(titulo: str) -> bool:
+    return bool(titulo) and re.match(TITULO_JANELA_SALVAR_PDF, titulo, re.IGNORECASE) is not None
+
+
+def _janela_salvar_pdf(app):
+    """Retorna a janela "Salvar como" se estiver aberta, senao None.
+
+    Procura primeiro no nivel superior do Desktop, depois dentro da arvore
+    do proprio Flex (ver _janelas_e_sub_janelas_do_flex). Compara pelo
+    titulo (comeco da string, sem diferenciar maiusculas de minusculas) em
+    vez de usar o title_re do proprio pywinauto - assim, se o titulo real
+    vier um pouco diferente do esperado, o diagnostico de
+    _aguardar_janela_salvar mostra o titulo de verdade pra gente ajustar.
+    """
+    for janela in _janelas_visiveis() + _janelas_e_sub_janelas_do_flex(app):
+        if _titulo_bate(janela.window_text()):
+            return janela
+    return None
+
+
+def _aguardar_janela_salvar(app, timeout: float):
     """Espera a janela "Salvar como" aparecer (mostrando o tempo). None se nao veio"""
     limite = time.monotonic() + timeout * config.FATOR_ESPERA
     while time.monotonic() < limite:
-        janela = _janela_salvar_pdf()
+        janela = _janela_salvar_pdf(app)
         if janela is not None:
             print()
             return janela
         print(f"\rEsperando a janela de salvar: faltam {int(limite - time.monotonic())}s ", end="", flush=True)
         time.sleep(1)
     print()
+    print(f"Nao encontrei nenhuma janela com titulo comecando com {TITULO_JANELA_SALVAR_PDF!r}.")
+    print("Janelas do Desktop agora:")
+    for janela in _janelas_visiveis():
+        if janela.window_text():
+            print(f"  - {janela.window_text()!r}")
+    print("Janelas/dialogos dentro do proprio Flex agora:")
+    for janela in _janelas_e_sub_janelas_do_flex(app):
+        if janela.window_text():
+            print(f"  - {janela.window_text()!r} (control_type={janela.element_info.control_type!r})")
     return None
 
 
-def _salvar_notas_em_pdf(carregamento, pasta_destino: Path, quantidade_esperada=None) -> list[Path]:
+def _preencher_e_confirmar_salvar(janela, caminho: Path) -> None:
+    """Preenche o nome do arquivo na janela de salvar e confirma.
+
+    Em vez de colar (Ctrl+V) e mandar Enter pelo teclado do Windows - que
+    depende do foco estar exatamente no campo certo, e esse dialogo ja
+    provou ser complicado com foco -, escreve o caminho direto no campo
+    usando o ValuePattern da propria UI Automation (set_edit_text) e clica
+    no botao "Salvar" pelo elemento. Nenhum dos dois passos depende de qual
+    janela esta em primeiro plano no Windows.
+    """
+    campos = janela.descendants(control_type="Edit")
+    if not campos:
+        print("[AVISO] Nao achei nenhum campo de texto (Edit) na janela de salvar. Elementos encontrados:")
+        for elemento in janela.descendants():
+            print(f"  - {elemento.element_info.control_type} | {elemento.window_text()!r}")
+        raise RuntimeError("Janela de salvar sem campo de nome de arquivo reconhecivel")
+
+    # Essa janela e o dialogo padrao do Windows (Explorer) de "Salvar como" -
+    # tem VARIOS "Edit" na tela (ate os campos da propria listagem de
+    # arquivos contam como Edit pro UIA). O campo de nome de arquivo de
+    # verdade e sempre o auto_id "1001" (constante do proprio Windows nesse
+    # tipo de dialogo). So usa o primeiro Edit como ultimo recurso, se por
+    # algum motivo o 1001 nao existir.
+    campo = next((c for c in campos if c.element_info.automation_id == "1001"), campos[0])
+    print(f"Campo de nome do arquivo (auto_id={campo.element_info.automation_id!r}): {campo.window_text()!r}")
+    try:
+        campo.set_edit_text(str(caminho))
+    except Exception as erro:
+        # Alguns campos tem o tipo "Edit" no UIA mas nao implementam o
+        # ValuePattern (comum em controles customizados) - nesse caso
+        # set_edit_text falha. Plano B: clique real (da foco de verdade,
+        # mesmo sem HWND proprio) + colar pelo teclado.
+        print(f"[AVISO] Escrever direto no campo falhou ({type(erro).__name__}: {erro}) - tentando por teclado")
+        campo.click_input()
+        _esperar(1)
+        send_keys("^a")
+        _esperar(1)
+        _definir_area_transferencia(str(caminho))
+        send_keys("^v")
+    _esperar(1)
+
+    botoes = janela.descendants(control_type="Button")
+    # Mesma logica do campo de nome: nesse dialogo padrao do Windows, o
+    # botao de confirmar e sempre o auto_id "1" (o "2" e o Cancelar). Usa o
+    # texto como plano B, caso essa convencao mude em outra versao do Windows.
+    botao_salvar = next((b for b in botoes if b.element_info.automation_id == "1"), None)
+    if botao_salvar is None:
+        botao_salvar = next(
+            (b for b in botoes if "salvar" in b.window_text().lower() or "save" in b.window_text().lower()),
+            None,
+        )
+    try:
+        if botao_salvar is None:
+            raise RuntimeError("botao 'Salvar' nao encontrado na janela")
+        print(f"Clicando no botao {botao_salvar.window_text()!r}")
+        botao_salvar.click_input()
+    except Exception as erro:
+        print(f"[AVISO] Clicar no botao Salvar falhou ({type(erro).__name__}: {erro}) - tentando ENTER")
+        _forcar_foco(janela)
+        send_keys("{ENTER}")
+
+
+def _descobrir_janela_salvar(janela) -> None:
+    """So salva a arvore de controles da janela de salvar num arquivo, sem
+    escrever nem clicar em nada - uso pra descobrir os campos certos
+    (nome do arquivo, pasta) sem risco de sobrescrever algo sem querer.
+
+    `janela` aqui e um UIAWrapper "cru" (veio de .windows()/.descendants()),
+    que nao tem o print_control_identifiers() do WindowSpecification - por
+    isso montamos a lista de controles na mao com .descendants().
+    """
+    PASTA_CHECKPOINTS.mkdir(exist_ok=True)
+    saida = PASTA_CHECKPOINTS / "controles_janela_salvar.txt"
+    with open(saida, "w", encoding="utf-8") as arquivo:
+        arquivo.write(f"Janela: {janela.window_text()!r} (control_type={janela.element_info.control_type!r})\n\n")
+        for elemento in janela.descendants():
+            info = elemento.element_info
+            arquivo.write(
+                f"control_type={info.control_type!r}  auto_id={info.automation_id!r}  "
+                f"name={elemento.window_text()!r}  rectangle={info.rectangle}\n"
+            )
+    print(f"[modo descoberta] Controles da janela de salvar em: {saida}")
+    print("[modo descoberta] Nao mexi em nada nessa janela - fecha ela manualmente (NAO clica em Salvar).")
+
+
+def _salvar_notas_em_pdf(
+    app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False
+) -> list[Path]:
     """O FLEX so gera uma nota por vez: para cada nota abre a janela "Salvar
     como" sozinho. Salva uma a uma (nf_<carregamento>_<n>.pdf) e para quando
     nao aparece mais janela nova.
@@ -495,20 +645,20 @@ def _salvar_notas_em_pdf(carregamento, pasta_destino: Path, quantidade_esperada=
     salvos: list[Path] = []
     while True:
         espera = ESPERA_PROXIMA_NOTA_SEGUNDOS if salvos else ESPERA_PRIMEIRA_NOTA_SEGUNDOS
-        janela = _aguardar_janela_salvar(espera)
+        janela = _aguardar_janela_salvar(app, espera)
         if janela is None:
             break
+
+        if modo_descoberta:
+            _descobrir_janela_salvar(janela)
+            return salvos
+
         numero = len(salvos) + 1
         caminho = pasta_destino / f"nf_{carregamento}_{numero:02d}.pdf"
         if caminho.exists():
             caminho.unlink()  # reexecucao: evita o aviso "substituir arquivo?"
         print(f"Salvando nota {numero}: {caminho}")
-        # cola o caminho completo (evita problemas de send_keys com caracteres especiais)
-        _definir_area_transferencia(str(caminho))
-        janela.set_focus()
-        send_keys("^v")
-        _esperar(1)
-        send_keys("{ENTER}")
+        _preencher_e_confirmar_salvar(janela, caminho)
         limite = time.monotonic() + 60
         while time.monotonic() < limite and not caminho.exists():
             time.sleep(1)
