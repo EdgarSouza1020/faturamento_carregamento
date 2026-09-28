@@ -98,10 +98,13 @@ def etapa_faturar(app):
 
 def etapa_listagem(driver):
     for info in db.buscar_romaneios_prontos_para_listagem():
-        pasta = Path(info["pasta_destino"])
-        automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], pasta)
-        db.marcar_status(info["id"], "status_listagem")
-        print(f"[mha] Listagem gerada para {info['romaneio']}")
+        try:
+            pasta = Path(info["pasta_destino"])
+            automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], pasta)
+            db.marcar_status(info["id"], "status_listagem")
+            print(f"[mha] Listagem gerada para {info['romaneio']}")
+        except Exception as erro:
+            _tratar_falha_mha(info, erro)
 
 
 def etapa_montar_arquivo_final():

@@ -35,7 +35,8 @@ def main() -> None:
             print("1 - Verificar liberacao e pegar placa")
             print("2 - Gerar romaneio.pdf")
             print("3 - Gerar vale_pallet.pdf")
-            print("4 - Confirmar saida da portaria (ACAO REAL, sem volta facil)")
+            print("4 - Gerar listagem.pdf (so depois de faturar tudo no FLEX)")
+            print("5 - Confirmar saida da portaria (ACAO REAL, sem volta facil)")
             print("0 - Sair")
             escolha = input("Escolha: ").strip()
 
@@ -43,18 +44,20 @@ def main() -> None:
                 placa = m.verificar_liberacao_e_pegar_placa(driver, romaneio)
                 print("Placa:", placa or "ainda nao esta 'Saida Liberada'")
 
-            elif escolha in ("2", "3"):
+            elif escolha in ("2", "3", "4"):
                 if not placa:
                     print("Roda a opcao 1 primeiro pra confirmar a placa.")
                     continue
                 pasta = PASTA_SAIDA / f"{placa}_{romaneio}"
                 if escolha == "2":
                     pdf = m.gerar_pdf_romaneio(driver, romaneio, pasta)
-                else:
+                elif escolha == "3":
                     pdf = m.gerar_pdf_vale_pallet(driver, romaneio, pasta)
+                else:
+                    pdf = m.gerar_pdf_listagem(driver, romaneio, pasta)
                 print("Salvo em:", pdf)
 
-            elif escolha == "4":
+            elif escolha == "5":
                 if not placa:
                     print("Roda a opcao 1 primeiro pra confirmar a placa.")
                     continue

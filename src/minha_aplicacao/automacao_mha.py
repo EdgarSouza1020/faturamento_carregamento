@@ -333,6 +333,43 @@ def gerar_pdf_vale_pallet(driver: WebDriver, romaneio: str, pasta_destino) -> Pa
         raise
 
 
+PAGINA_LISTAGEM_VOLUME = "frmVolumeExpedicao.aspx?Titulo=Volume de expedição"
+
+
+def gerar_pdf_listagem(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
+    """Gera a 'Listagem de Volume de Expedicao' do romaneio e salva listagem.pdf.
+
+    A tela tem 2 passos: primeiro filtra por romaneio e clica 'Listagem', o
+    que abre um 2o formulario (outros campos, mesmo frame); preenche o
+    romaneio de novo ali e clica 'Visualizar' pra abrir o relatorio.
+
+    So faz sentido chamar isso depois de faturar todos os pedidos do
+    romaneio - antes disso a coluna "Nota Fiscal ERP" do relatorio vem vazia.
+    """
+    destino = Path(pasta_destino) / "listagem.pdf"
+    try:
+        abrir_tela(driver, PAGINA_LISTAGEM_VOLUME)
+        driver.find_element(By.ID, "chkUsarRomaneio").click()
+        driver.find_element(By.ID, "txtCopCodigoDe").send_keys(str(romaneio))
+        driver.find_element(By.ID, "txtCopCodigoAte").send_keys(str(romaneio))
+        driver.find_element(By.ID, "btnListagem").click()
+
+        driver.switch_to.default_content()
+        driver.switch_to.frame(FRAME_PRINCIPAL)
+        WebDriverWait(driver, 20).until(
+            EC.presence_of_element_located((By.ID, "chkListagemUsarRomaneio"))
+        ).click()
+        driver.find_element(By.ID, "txtListagemRomaneioDe").send_keys(str(romaneio))
+        driver.find_element(By.ID, "txtListagemRomaneioAte").send_keys(str(romaneio))
+
+        return _abrir_relatorio_e_exportar(
+            driver, lambda: driver.find_element(By.ID, "btnVisualizar").click(), destino
+        )
+    except Exception:
+        capturar_evidencia_erro(driver, "falha_gerar_listagem")
+        raise
+
+
 PAGINA_PORTARIA_SAIDA = "frmPortariaSaida.aspx?Titulo=Saida (Depósito)"
 
 
