@@ -98,14 +98,20 @@ def capturar_checkpoint(app, nome: str) -> Path:
     return caminho
 
 
-def confirmar_acao_critica(mensagem: str) -> None:
+def confirmar_acao_critica(app, mensagem: str) -> None:
     """Pausa a automacao e espera Enter antes de uma acao sem volta facil.
 
-    Usado antes do "Gravar" (e no MHA, antes do "Salvar" da portaria)
-    enquanto estamos validando a automacao com carregamentos de verdade.
-    Ctrl+C em vez de Enter aborta sem executar a acao.
+    Usado antes do "Gravar", enquanto estamos validando a automacao com
+    carregamentos de verdade. Ctrl+C em vez de Enter aborta sem executar a acao.
+
+    O send_keys do pywinauto manda as teclas pra janela que estiver com foco
+    no Windows - ao apertar Enter aqui, o foco vai pro terminal. Por isso,
+    depois da confirmacao, devolvemos o foco pra janela do FLEX antes de
+    continuar (senao os proximos comandos "vazam" pro terminal).
     """
     input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
+    app.top_window().set_focus()
+    _esperar(1)  # da tempo do Windows terminar a troca de foco
 
 
 _SENTINELA_AREA_TRANSFERENCIA = "##sem_resposta##"
@@ -332,8 +338,9 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
         return []
 
     confirmar_acao_critica(
+        app,
         f"Carregamento {carregamento}: a tabela esta com todas as linhas em 'Sim'. "
-        "Vai clicar em Gravar (gera a nota fiscal de verdade)."
+        "Vai clicar em Gravar (gera a nota fiscal de verdade).",
     )
     _gravar_e_gerar_documentos()
 
