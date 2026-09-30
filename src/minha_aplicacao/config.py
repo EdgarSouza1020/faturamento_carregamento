@@ -46,6 +46,15 @@ load_dotenv(DIRETORIO_BASE / ".env")
 # tempo fixo no codigo - ajusta so no .env de cada maquina.
 FATOR_ESPERA = float(os.environ.get("FATOR_ESPERA", "1.0"))
 
+# Enquanto True, pausa e pede Enter no terminal antes do Gravar (gera a NF
+# de verdade) - util enquanto estamos testando com carregamentos reais.
+# Numa VM rodando sozinha, sem ninguem pra apertar Enter, isso trava pra
+# sempre - quando estiver confiante o suficiente, muda pra "false" no .env
+# da VM (nao precisa mexer em codigo).
+CONFIRMAR_ANTES_DE_GRAVAR = os.environ.get("CONFIRMAR_ANTES_DE_GRAVAR", "true").strip().lower() in (
+    "1", "true", "yes",
+)
+
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"

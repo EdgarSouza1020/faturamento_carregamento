@@ -157,7 +157,7 @@ def buscar_romaneios_prontos_para_faturar():
     """Romaneios liberados que tem pelo menos 1 pedido ainda pendente de fatura."""
     return _executar(
         """
-        SELECT DISTINCT f.id, f.romaneio, f.placa
+        SELECT DISTINCT f.id, f.romaneio, f.placa, f.pasta_destino
         FROM fila_faturamento f
         INNER JOIN fila_faturamento_pedidos p ON p.fila_id = f.id
         WHERE f.status_liberacao = 'liberado' AND p.status_faturamento = 'pendente'
@@ -274,4 +274,21 @@ def marcar_pedido_faturado(pedido_id, nf_numero):
         WHERE id = %s
         """,
         (nf_numero, pedido_id),
+    )
+
+
+def marcar_pedidos_do_carregamento_faturados(carregamento):
+    """Marca TODOS os pedidos desse carregamento como faturados de uma vez.
+
+    O Flex fatura o carregamento inteiro numa unica gravacao (nao pedido a
+    pedido), entao nao temos o numero da NF de cada pedido individualmente -
+    por isso `nf_numero` fica NULL aqui. Ver conversa sobre "caminho simples".
+    """
+    _executar(
+        """
+        UPDATE fila_faturamento_pedidos
+        SET status_faturamento = 'feito', atualizado_em = now()
+        WHERE carregamento = %s
+        """,
+        (str(carregamento),),
     )

@@ -13,7 +13,9 @@ import pywintypes
 import win32api
 import win32clipboard
 import win32con
+import win32event
 import win32gui
+import winerror
 from PIL import ImageChops
 
 import config
@@ -29,6 +31,65 @@ ESPERA_PROXIMA_NOTA_SEGUNDOS = 60
 def _esperar(segundos: float) -> None:
     """Multiplica os segundos pelo fator espera"""
     time.sleep(segundos * config.FATOR_ESPERA)
+
+
+# Nome global (visivel entre sessoes/processos) da trava de teclado/mouse -
+# QUALQUER automacao dessa maquina que tambem simula teclado (send_keys,
+# pyautogui etc) deveria usar esse MESMO nome antes de mexer na tela, senao
+# a trava so protege esta automacao contra ela mesma.
+NOME_TRAVA_DESKTOP = r"Global\AutomacaoDesktop_TecladoMouse"
+TIMEOUT_TRAVA_DESKTOP_SEGUNDOS = 1800  # 30min - teto de seguranca
+
+
+class TravaAutomacaoDesktop:
+    """Trava (mutex do Windows) pra garantir que so 1 automacao por vez
+    mexe no teclado/mouse dessa maquina.
+
+    O send_keys manda tecla pra janela que estiver em foco no Windows - se
+    2 automacoes (esta e qualquer outra rodando na mesma sessao) mexerem no
+    teclado ao mesmo tempo, uma pode "roubar" o foco da outra no meio de
+    uma sequencia e atropelar o que a outra estava fazendo. Essa trava
+    serializa isso: quem pegar primeiro, segura ate terminar; a outra
+    espera (em vez de atropelar).
+
+    E um mutex do Windows (nao um arquivo) - se o processo cair/travar sem
+    soltar a trava, o Windows libera ela sozinho, entao nao fica "presa"
+    pra sempre precisando limpeza manual.
+
+    Uso:
+        with TravaAutomacaoDesktop():
+            send_keys(...)
+    """
+
+    def __init__(self, timeout_segundos: float = TIMEOUT_TRAVA_DESKTOP_SEGUNDOS):
+        self._timeout_segundos = timeout_segundos
+        self._handle = None
+
+    def __enter__(self):
+        self._handle = win32event.CreateMutex(None, False, NOME_TRAVA_DESKTOP)
+        ja_estava_travado = win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS
+        if ja_estava_travado:
+            print(
+                f"[trava] Outra automacao esta usando o teclado/mouse - "
+                f"esperando liberar (max {self._timeout_segundos}s)..."
+            )
+        resultado = win32event.WaitForSingleObject(self._handle, int(self._timeout_segundos * 1000))
+        if resultado != win32event.WAIT_OBJECT_0:
+            win32api.CloseHandle(self._handle)
+            self._handle = None
+            raise TimeoutError(
+                f"Nao consegui a trava do teclado/mouse em {self._timeout_segundos}s - "
+                "outra automacao deve estar travada ou meio travada nessa maquina"
+            )
+        if ja_estava_travado:
+            print("[trava] Liberado, continuando.")
+        return self
+
+    def __exit__(self, *_exc_info):
+        if self._handle is not None:
+            win32event.ReleaseMutex(self._handle)
+            win32api.CloseHandle(self._handle)
+            self._handle = None
 
 
 def _forcar_foco(janela) -> None:
@@ -76,6 +137,11 @@ def abrir_flex():
 
 def fazer_login(app):
     """Faz o Login no FLEX"""
+    with TravaAutomacaoDesktop():
+        _fazer_login(app)
+
+
+def _fazer_login(app):
     print("Fazendo Login...")
 
     # Aguardando a janela "Usuário e Senha de Acesso aparecer na tela"
@@ -316,6 +382,11 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
     Retorna a lista de PDFs salvos.
     Com `gravar=False` para no checkpoint, sem Gravar nem imprimir (retorna []).
     """
+    with TravaAutomacaoDesktop():
+        return _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar)
+
+
+def _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar) -> list[Path]:
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
     _esperar(4)
@@ -366,16 +437,38 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
     if not gravar:
         return []
 
-    confirmar_acao_critica(
-        app,
-        f"Carregamento {carregamento}: a tabela esta com todas as linhas em 'Sim'. "
-        "Vai clicar em Gravar (gera a nota fiscal de verdade).",
-    )
+    if config.CONFIRMAR_ANTES_DE_GRAVAR:
+        confirmar_acao_critica(
+            app,
+            f"Carregamento {carregamento}: a tabela esta com todas as linhas em 'Sim'. "
+            "Vai clicar em Gravar (gera a nota fiscal de verdade).",
+        )
     _gravar_e_gerar_documentos(app)
 
     if pasta_destino is None:
         pasta_destino = Path(config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
     return _imprimir_documentos(app, carregamento, Path(pasta_destino), quantidade_esperada)
+
+
+def faturar_carregamento(app, carregamento, pedidos, pasta_destino) -> list[Path]:
+    """Fatura todos os pedidos de um carregamento de uma vez so (o Flex abre
+    a tela 1x por carregamento, nao 1x por pedido) e salva os PDFs das
+    notas em `pasta_destino`.
+
+    `pedidos` e a lista de pedidos pendentes desse carregamento (formato de
+    db.buscar_pedidos_pendentes_de_faturamento) - todos sao sempre da mesma
+    loja (carregamentos diferentes agrupam lojas diferentes), entao usamos
+    a loja do primeiro.
+
+    "Caminho simples": nao ha rastreabilidade de NF por pedido aqui - se
+    essa funcao terminar sem lancar excecao, TODOS os pedidos passados
+    foram faturados (quem chama deve marcar todos como feito no banco,
+    ver db.marcar_pedidos_do_carregamento_faturados).
+    """
+    if not pedidos:
+        return []
+    loja = pedidos[0]["loja"]
+    return faturar(app, loja, carregamento, quantidade_esperada=len(pedidos), pasta_destino=pasta_destino)
 
 
 def _gravar_e_gerar_documentos(app) -> None:

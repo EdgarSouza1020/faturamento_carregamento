@@ -1,8 +1,13 @@
-"""Orquestrador: liga banco (fila_faturamento) + MHA (Selenium) + FLEX (pywinauto).
+"""Etapas do fluxo (fila_faturamento), usadas pelos workers.
 
-Roda em loop continuo. A cada volta, verifica no banco o que esta pendente
-e avanca cada romaneio para a proxima etapa quando possivel:
+MHA e FLEX rodam em MAQUINAS DIFERENTES (MHA no Linux/Docker, FLEX numa VM
+Windows dedicada) - por isso este modulo nao roda nada sozinho, ele so
+define as etapas. Quem roda de verdade sao:
 
+    worker_mha.py   -> etapas 1, 2, 4, 5, 6 (tudo que usa o driver do MHA)
+    worker_flex.py  -> etapa 3 (a unica que usa o app do FLEX)
+
+As etapas, na ordem em que cada romaneio avanca:
     1. liberacao       -> MHA: confere "Saida Liberada" e pega a placa
     2. docs MHA        -> MHA: gera romaneio.pdf e vale_pallet.pdf
     3. faturamento     -> FLEX: fatura cada pedido pendente (gera a NF)
@@ -10,8 +15,14 @@ e avanca cada romaneio para a proxima etapa quando possivel:
     5. arquivo final   -> junta NF(s) + romaneio + vale pallet + listagem num
                            unico PDF pronto pra portaria imprimir
     6. portaria        -> MHA: exclui a linha "Saida Liberada" (fecha o ciclo)
+
+As duas maquinas nunca se chamam diretamente - cada worker so fica de olho
+no mesmo banco (fila_faturamento) e age quando a etapa dele fica pronta.
+IMPORTANTE: os PDFs precisam ficar visiveis pras duas maquinas ao mesmo
+tempo (etapa 5 junta arquivo gerado pelo MHA com arquivo gerado pelo FLEX)
+- por isso PASTA_COMPARTILHADA precisa ser uma pasta de rede de verdade,
+acessivel tanto do Linux quanto da VM Windows, nao uma pasta local.
 """
-import time
 from pathlib import Path
 
 import automacao_flex
@@ -20,7 +31,6 @@ import config
 import db
 from pdf_utils import montar_pdf_final
 
-INTERVALO_LOOP_SEGUNDOS = 30
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
 
 
@@ -88,12 +98,14 @@ def etapa_faturar(app):
             por_carregamento.setdefault(pedido["carregamento"], []).append(pedido)
 
         for carregamento, pedidos_do_carregamento in por_carregamento.items():
-            notas = automacao_flex.faturar_carregamento(app, carregamento, pedidos_do_carregamento)
-            for pedido in pedidos_do_carregamento:
-                nf_numero = notas.get(pedido["pedido"])
-                if nf_numero:
-                    db.marcar_pedido_faturado(pedido["id"], nf_numero)
-                    print(f"[flex] Pedido {pedido['pedido']} faturado, NF {nf_numero}")
+            try:
+                automacao_flex.faturar_carregamento(
+                    app, carregamento, pedidos_do_carregamento, info["pasta_destino"]
+                )
+                db.marcar_pedidos_do_carregamento_faturados(carregamento)
+                print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
+            except Exception as erro:
+                print(f"[flex] ERRO no carregamento {carregamento}: {erro!r} - tenta de novo no proximo ciclo")
 
 
 def etapa_listagem(driver):
@@ -115,9 +127,8 @@ def etapa_montar_arquivo_final():
     for info in db.buscar_romaneios_prontos_para_arquivo_final():
         pasta = Path(info["pasta_destino"])
 
-        # As NFs em PDF devem ser salvas pelo automacao_flex.py dentro dessa
-        # mesma pasta (um arquivo por nota, prefixo "nf_"). Ainda em aberto:
-        # como a NF sai em PDF (ver conversa sobre isso).
+        # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
+        # pasta (um arquivo por nota, prefixo "nf_").
         notas_pdf = sorted(pasta.glob("nf_*.pdf"))
         if not notas_pdf:
             continue  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
@@ -150,32 +161,15 @@ def etapa_portaria(driver):
         print(f"[mha] Portaria confirmada para {info['romaneio']}")
 
 
-def executar_um_ciclo(driver, app):
+def executar_ciclo_mha(driver):
+    """Tudo que usa o driver do MHA - roda em worker_mha.py (Linux/Docker)."""
     etapa_verificar_liberacao(driver)
     etapa_gerar_documentos_mha(driver)
-    etapa_faturar(app)
     etapa_listagem(driver)
     etapa_montar_arquivo_final()
     etapa_portaria(driver)
 
 
-def main():
-    driver = automacao_mha.criar_driver()
-    automacao_mha.fazer_login(driver)
-
-    app = automacao_flex.abrir_flex()
-    automacao_flex.fazer_login(app)  # ja trata o aviso de e-mail/atualizacao
-
-    try:
-        while True:
-            try:
-                executar_um_ciclo(driver, app)
-            except Exception as erro:  # nao deixa o loop inteiro morrer por 1 erro
-                print(f"[orquestrador] Erro no ciclo: {erro}")
-            time.sleep(INTERVALO_LOOP_SEGUNDOS)
-    finally:
-        driver.quit()
-
-
-if __name__ == "__main__":
-    main()
+def executar_ciclo_flex(app):
+    """A unica etapa que usa o app do FLEX - roda em worker_flex.py (VM Windows)."""
+    etapa_faturar(app)
