@@ -336,17 +336,22 @@ def gerar_pdf_vale_pallet(driver: WebDriver, romaneio: str, pasta_destino) -> Pa
 PAGINA_LISTAGEM_VOLUME = "frmVolumeExpedicao.aspx?Titulo=Volume de expedição"
 
 
-def gerar_pdf_listagem(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
+def gerar_pdf_listagem(driver: WebDriver, romaneio: str, loja: str, pasta_destino) -> Path:
     """Gera a 'Listagem de Volume de Expedicao' do romaneio e salva listagem.pdf.
 
     A tela tem 2 passos: primeiro filtra por romaneio e clica 'Listagem', o
     que abre um 2o formulario (outros campos, mesmo frame); preenche o
-    romaneio de novo ali e clica 'Visualizar' pra abrir o relatorio.
+    romaneio e o Agente (codigo da loja) de novo ali e clica 'Visualizar'
+    pra abrir o relatorio.
 
     So faz sentido chamar isso depois de faturar todos os pedidos do
     romaneio - antes disso a coluna "Nota Fiscal ERP" do relatorio vem vazia.
+
+    A listagem e emitida uma vez POR LOJA (nao uma vez so pro romaneio
+    inteiro) - por isso o nome do arquivo leva a loja, e essa funcao deve
+    ser chamada 1x pra cada loja distinta que tem pedido nesse romaneio.
     """
-    destino = Path(pasta_destino) / "listagem.pdf"
+    destino = Path(pasta_destino) / f"listagem_{loja}.pdf"
     try:
         abrir_tela(driver, PAGINA_LISTAGEM_VOLUME)
         driver.find_element(By.ID, "chkUsarRomaneio").click()
@@ -361,6 +366,11 @@ def gerar_pdf_listagem(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
         ).click()
         driver.find_element(By.ID, "txtListagemRomaneioDe").send_keys(str(romaneio))
         driver.find_element(By.ID, "txtListagemRomaneioAte").send_keys(str(romaneio))
+
+        # Agente = codigo da loja
+        driver.find_element(By.ID, "chkUsarAgecodigo").click()
+        driver.find_element(By.ID, "txtAgecodigoDe").send_keys(str(loja))
+        driver.find_element(By.ID, "txtAgeCodigoAte").send_keys(str(loja))
 
         return _abrir_relatorio_e_exportar(
             driver, lambda: driver.find_element(By.ID, "btnVisualizar").click(), destino

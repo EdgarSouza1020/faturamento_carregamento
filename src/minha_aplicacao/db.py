@@ -242,6 +242,17 @@ def buscar_pasta_destino_do_carregamento(carregamento):
     return linhas[0]["pasta_destino"] if len(linhas) == 1 else None
 
 
+def buscar_lojas_do_romaneio(fila_id):
+    """Lojas distintas com pedidos nesse romaneio (a listagem do MHA e
+    emitida uma vez por loja, nao uma vez so pro romaneio inteiro)."""
+    linhas = _executar(
+        "SELECT DISTINCT loja FROM fila_faturamento_pedidos WHERE fila_id = %s ORDER BY loja",
+        (fila_id,),
+        retornar=True,
+    )
+    return [linha["loja"] for linha in linhas]
+
+
 def buscar_pedidos_pendentes_de_faturamento(fila_id):
     return _executar(
         """

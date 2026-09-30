@@ -54,7 +54,8 @@ def main() -> None:
                 elif escolha == "3":
                     pdf = m.gerar_pdf_vale_pallet(driver, romaneio, pasta)
                 else:
-                    pdf = m.gerar_pdf_listagem(driver, romaneio, pasta)
+                    loja = input("Codigo da loja (Agente): ").strip()
+                    pdf = m.gerar_pdf_listagem(driver, romaneio, loja, pasta)
                 print("Salvo em:", pdf)
 
             elif escolha == "5":

@@ -100,7 +100,11 @@ def etapa_listagem(driver):
     for info in db.buscar_romaneios_prontos_para_listagem():
         try:
             pasta = Path(info["pasta_destino"])
-            automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], pasta)
+            # A listagem e emitida 1x por loja (nao 1x pro romaneio
+            # inteiro) - gera uma pra cada loja distinta que tem pedido
+            # nesse romaneio, e so marca "feito" depois de gerar todas.
+            for loja in db.buscar_lojas_do_romaneio(info["id"]):
+                automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], loja, pasta)
             db.marcar_status(info["id"], "status_listagem")
             print(f"[mha] Listagem gerada para {info['romaneio']}")
         except Exception as erro:
@@ -118,12 +122,16 @@ def etapa_montar_arquivo_final():
         if not notas_pdf:
             continue  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
 
+        # Uma listagem por loja (ver etapa_listagem) - junta todas as que
+        # ja foram geradas pra esse romaneio.
+        listagens_pdf = sorted(pasta.glob("listagem_*.pdf"))
+
         arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
         arquivos_e_copias += [
             (pasta / "romaneio.pdf", 3),
             (pasta / "vale_pallet.pdf", 1),
-            (pasta / "listagem.pdf", 2),
         ]
+        arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
 
         try:
             montar_pdf_final(pasta, arquivos_e_copias)
