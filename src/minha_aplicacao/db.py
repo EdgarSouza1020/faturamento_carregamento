@@ -1,4 +1,4 @@
-"""Camada de acesso ao banco de controle (fila_faturamento), via tunel SSH.
+"""Camada de acesso ao banco de controle (fila_romaneios), via tunel SSH.
 
 O Postgres do projeto (postgres-automacoes) so aceita conexao vinda do
 proprio servidor Linux (por seguranca) - por isso, igual o DBeaver faz,
@@ -44,7 +44,7 @@ def _executar(query, params=None, retornar=False):
 
 
 # ---------------------------------------------------------------------------
-# Cabecalho (fila_faturamento) - uma linha por romaneio (um caminhao)
+# Cabecalho (fila_romaneios) - uma linha por romaneio (um caminhao)
 # ---------------------------------------------------------------------------
 
 def buscar_romaneios_aguardando_liberacao():
@@ -52,7 +52,7 @@ def buscar_romaneios_aguardando_liberacao():
     return _executar(
         """
         SELECT id, romaneio, tentativas_liberacao
-        FROM fila_faturamento
+        FROM fila_romaneios
         WHERE status_liberacao = 'pendente'
         ORDER BY criado_em
         """,
@@ -63,7 +63,7 @@ def buscar_romaneios_aguardando_liberacao():
 def marcar_liberado(fila_id, placa):
     _executar(
         """
-        UPDATE fila_faturamento
+        UPDATE fila_romaneios
         SET status_liberacao = 'liberado', placa = %s, atualizado_em = now()
         WHERE id = %s
         """,
@@ -75,7 +75,7 @@ def marcar_saiu_do_mha(fila_id):
     """O caminhao ja saiu da lista do MHA (processo feito na mao): nenhuma
     etapa seguinte deve mais tentar este romaneio."""
     _executar(
-        "UPDATE fila_faturamento SET status_liberacao = 'saiu_do_mha', atualizado_em = now() WHERE id = %s",
+        "UPDATE fila_romaneios SET status_liberacao = 'saiu_do_mha', atualizado_em = now() WHERE id = %s",
         (fila_id,),
     )
 
@@ -83,7 +83,7 @@ def marcar_saiu_do_mha(fila_id):
 def incrementar_tentativa_liberacao(fila_id):
     _executar(
         """
-        UPDATE fila_faturamento
+        UPDATE fila_romaneios
         SET tentativas_liberacao = tentativas_liberacao + 1, atualizado_em = now()
         WHERE id = %s
         """,
@@ -94,7 +94,7 @@ def incrementar_tentativa_liberacao(fila_id):
 def incrementar_tentativa_nota(fila_id):
     _executar(
         """
-        UPDATE fila_faturamento
+        UPDATE fila_romaneios
         SET tentativas_nota = tentativas_nota + 1, atualizado_em = now()
         WHERE id = %s
         """,
@@ -117,21 +117,21 @@ def marcar_status(fila_id, coluna, valor="feito"):
         raise ValueError(f"Coluna de status nao permitida: {coluna}")
 
     _executar(
-        f"UPDATE fila_faturamento SET {coluna} = %s, atualizado_em = now() WHERE id = %s",
+        f"UPDATE fila_romaneios SET {coluna} = %s, atualizado_em = now() WHERE id = %s",
         (valor, fila_id),
     )
 
 
 def definir_pasta_destino(fila_id, caminho):
     _executar(
-        "UPDATE fila_faturamento SET pasta_destino = %s, atualizado_em = now() WHERE id = %s",
+        "UPDATE fila_romaneios SET pasta_destino = %s, atualizado_em = now() WHERE id = %s",
         (caminho, fila_id),
     )
 
 
 def marcar_notificado_portaria(fila_id):
     _executar(
-        "UPDATE fila_faturamento SET notificado_portaria = true, atualizado_em = now() WHERE id = %s",
+        "UPDATE fila_romaneios SET notificado_portaria = true, atualizado_em = now() WHERE id = %s",
         (fila_id,),
     )
 
@@ -145,7 +145,7 @@ def buscar_romaneios_liberados_pendentes(status_coluna):
     return _executar(
         f"""
         SELECT id, romaneio, placa, pasta_destino
-        FROM fila_faturamento
+        FROM fila_romaneios
         WHERE status_liberacao = 'liberado' AND {status_coluna} = 'pendente'
         ORDER BY atualizado_em
         """,
@@ -158,8 +158,8 @@ def buscar_romaneios_prontos_para_faturar():
     return _executar(
         """
         SELECT DISTINCT f.id, f.romaneio, f.placa, f.pasta_destino
-        FROM fila_faturamento f
-        INNER JOIN fila_faturamento_pedidos p ON p.fila_id = f.id
+        FROM fila_romaneios f
+        INNER JOIN leitura_erp p ON p.fila_id = f.id
         WHERE f.status_liberacao = 'liberado' AND p.status_faturamento = 'pendente'
         """,
         retornar=True,
@@ -171,11 +171,11 @@ def buscar_romaneios_prontos_para_listagem():
     return _executar(
         """
         SELECT f.id, f.romaneio, f.placa, f.pasta_destino
-        FROM fila_faturamento f
+        FROM fila_romaneios f
         WHERE f.status_liberacao = 'liberado'
           AND f.status_listagem = 'pendente'
           AND NOT EXISTS (
-              SELECT 1 FROM fila_faturamento_pedidos p
+              SELECT 1 FROM leitura_erp p
               WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito'
           )
         """,
@@ -188,7 +188,7 @@ def buscar_romaneios_prontos_para_arquivo_final():
     return _executar(
         """
         SELECT id, romaneio, placa, pasta_destino
-        FROM fila_faturamento
+        FROM fila_romaneios
         WHERE status_liberacao = 'liberado'
           AND status_romaneio_doc = 'feito'
           AND status_vale_pallet = 'feito'
@@ -204,7 +204,7 @@ def buscar_romaneios_prontos_para_portaria():
     return _executar(
         """
         SELECT id, romaneio, placa, pasta_destino
-        FROM fila_faturamento
+        FROM fila_romaneios
         WHERE status_arquivo_final = 'feito' AND status_portaria = 'pendente'
         """,
         retornar=True,
@@ -215,7 +215,7 @@ def buscar_romaneios_prontos_para_notificar():
     return _executar(
         """
         SELECT id, romaneio, placa, pasta_destino
-        FROM fila_faturamento
+        FROM fila_romaneios
         WHERE status_portaria = 'feito' AND notificado_portaria = false
         """,
         retornar=True,
@@ -223,7 +223,7 @@ def buscar_romaneios_prontos_para_notificar():
 
 
 # ---------------------------------------------------------------------------
-# Itens (fila_faturamento_pedidos) - um pedido/carrinho por linha
+# Itens (leitura_erp) - um pedido/carrinho por linha
 # ---------------------------------------------------------------------------
 
 def buscar_pasta_destino_do_carregamento(carregamento):
@@ -232,8 +232,8 @@ def buscar_pasta_destino_do_carregamento(carregamento):
     linhas = _executar(
         """
         SELECT DISTINCT f.pasta_destino
-        FROM fila_faturamento f
-        INNER JOIN fila_faturamento_pedidos p ON p.fila_id = f.id
+        FROM fila_romaneios f
+        INNER JOIN leitura_erp p ON p.fila_id = f.id
         WHERE p.carregamento = %s AND f.pasta_destino IS NOT NULL
         """,
         (str(carregamento),),
@@ -246,7 +246,7 @@ def buscar_lojas_do_romaneio(fila_id):
     """Lojas distintas com pedidos nesse romaneio (a listagem do MHA e
     emitida uma vez por loja, nao uma vez so pro romaneio inteiro)."""
     linhas = _executar(
-        "SELECT DISTINCT loja FROM fila_faturamento_pedidos WHERE fila_id = %s ORDER BY loja",
+        "SELECT DISTINCT loja FROM leitura_erp WHERE fila_id = %s ORDER BY loja",
         (fila_id,),
         retornar=True,
     )
@@ -257,7 +257,7 @@ def buscar_pedidos_pendentes_de_faturamento(fila_id):
     return _executar(
         """
         SELECT id, carregamento, pedido, unidade, especie, loja
-        FROM fila_faturamento_pedidos
+        FROM leitura_erp
         WHERE fila_id = %s AND status_faturamento = 'pendente'
         ORDER BY carregamento, pedido
         """,
@@ -269,7 +269,7 @@ def buscar_pedidos_pendentes_de_faturamento(fila_id):
 def marcar_pedido_faturado(pedido_id, nf_numero):
     _executar(
         """
-        UPDATE fila_faturamento_pedidos
+        UPDATE leitura_erp
         SET status_faturamento = 'feito', nf_numero = %s, atualizado_em = now()
         WHERE id = %s
         """,
@@ -286,7 +286,7 @@ def marcar_pedidos_do_carregamento_faturados(carregamento):
     """
     _executar(
         """
-        UPDATE fila_faturamento_pedidos
+        UPDATE leitura_erp
         SET status_faturamento = 'feito', atualizado_em = now()
         WHERE carregamento = %s
         """,

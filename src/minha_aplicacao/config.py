@@ -66,7 +66,7 @@ TITULO_JANELA_PRINCIPAL_REGEX = r"RP One - Enterprise.*"
 
 
 # =========================================================================
-# Acesso ao banco de controle (fila_faturamento), via tunel SSH
+# Acesso ao banco de controle (fila_romaneios), via tunel SSH
 # =========================================================================
 # O Postgres do projeto so aceita conexao vinda de dentro do proprio
 # servidor Linux - por isso entramos pelo SSH primeiro (igual o DBeaver).

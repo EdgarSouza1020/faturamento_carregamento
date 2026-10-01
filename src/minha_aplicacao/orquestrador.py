@@ -1,4 +1,4 @@
-"""Etapas do fluxo (fila_faturamento), usadas pelos workers.
+"""Etapas do fluxo (fila_romaneios), usadas pelos workers.
 
 MHA e FLEX rodam em MAQUINAS DIFERENTES (MHA no Linux/Docker, FLEX numa VM
 Windows dedicada) - por isso este modulo nao roda nada sozinho, ele so
@@ -17,7 +17,7 @@ As etapas, na ordem em que cada romaneio avanca:
     6. portaria        -> MHA: exclui a linha "Saida Liberada" (fecha o ciclo)
 
 As duas maquinas nunca se chamam diretamente - cada worker so fica de olho
-no mesmo banco (fila_faturamento) e age quando a etapa dele fica pronta.
+no mesmo banco (fila_romaneios) e age quando a etapa dele fica pronta.
 IMPORTANTE: os PDFs precisam ficar visiveis pras duas maquinas ao mesmo
 tempo (etapa 5 junta arquivo gerado pelo MHA com arquivo gerado pelo FLEX)
 - por isso PASTA_COMPARTILHADA precisa ser uma pasta de rede de verdade,

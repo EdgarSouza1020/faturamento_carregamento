@@ -1,7 +1,7 @@
 """Worker do FLEX: fatura os carregamentos pendentes. Roda na VM Windows
 dedicada ao FLEX.
 
-Fica em loop, de olho na tabela `fila_faturamento`, e fatura sozinho
+Fica em loop, de olho na tabela `fila_romaneios`, e fatura sozinho
 qualquer carregamento pronto (romaneio liberado no MHA, com pedido ainda
 pendente de nota). Nao faz nada do MHA - isso e outro processo,
 `worker_mha.py`, rodando no Linux/Docker; os dois so se falam atraves do

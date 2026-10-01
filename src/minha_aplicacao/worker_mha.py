@@ -1,7 +1,7 @@
 """Worker do MHA: liberacao, romaneio, vale pallet, listagem, arquivo final
 e portaria - tudo que usa o Selenium do MHA. Roda no Linux/Docker.
 
-Fica em loop, de olho na tabela `fila_faturamento`, e avanca sozinho cada
+Fica em loop, de olho na tabela `fila_romaneios`, e avanca sozinho cada
 romaneio pelas etapas que dependem do MHA. A etapa de faturamento (FLEX)
 NAO roda aqui - ela e outro processo, `worker_flex.py`, rodando numa VM
 Windows dedicada; os dois so se falam atraves do banco (nenhum chama o
