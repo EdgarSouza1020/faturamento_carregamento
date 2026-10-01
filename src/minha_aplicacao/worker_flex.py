@@ -37,6 +37,8 @@ def main() -> None:
             time.sleep(INTERVALO_SEGUNDOS)
     except KeyboardInterrupt:
         print("Parando...")
+    finally:
+        automacao_flex.fechar_flex(app)
 
 
 if __name__ == "__main__":

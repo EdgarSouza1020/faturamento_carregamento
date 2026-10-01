@@ -44,8 +44,11 @@ def main() -> None:
         print(f"Terminou. {len(arquivos)} PDF(s) salvo(s):")
         for arquivo in arquivos:
             print(f"  {arquivo}")
+        flex.fechar_flex(app)
     else:
+        # --sem-gravar: nao fecha - o objetivo e vc conferir a tela/checkpoint
         print("Parou no checkpoint, sem Gravar. Confere o screenshot em checkpoints/.")
+        print("(Flex continua aberto de proposito, pra vc conferir a tela.)")
 
 
 if __name__ == "__main__":

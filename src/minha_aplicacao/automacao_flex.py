@@ -135,6 +135,22 @@ def abrir_flex():
     return app
 
 
+def fechar_flex(app) -> None:
+    """Fecha o Flex (processo inteiro) - usar quando o worker for parar.
+
+    app.kill() fecha na forca (igual terminar pelo Gerenciador de Tarefas),
+    em vez de tentar fechar "educadamente" pelos menus - evita a automacao
+    travar esperando algum dialogo de confirmacao de saida que a gente nao
+    mapeou. So deve ser chamado quando nao ha nada pendente (nenhum
+    documento aberto no meio do preenchimento).
+    """
+    print("Fechando o Flex...")
+    try:
+        app.kill()
+    except Exception as erro:
+        print(f"[AVISO] Nao consegui fechar o Flex sozinho: {erro!r}")
+
+
 def fazer_login(app):
     """Faz o Login no FLEX"""
     with TravaAutomacaoDesktop():
@@ -476,10 +492,10 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar(5)
     print("Clica em Gravar")
     send_keys("%+g")
-    _esperar_com_contagem(300, "Esperando aparecer a confirmacao de geracao")
+    _esperar_com_contagem(180, "Esperando aparecer a confirmacao de geracao")
     print("Confirma Geracao? (SIM)")
     send_keys("{ENTER}")
-    _esperar_com_contagem(300, "Esperando concluir a geracao dos documentos")
+    _esperar_com_contagem(180, "Esperando concluir a geracao dos documentos")
     print("Aperta Enter no pop-up (Documentos Gerados!)")
     send_keys("{ENTER}")
     print("Confirma Impressao? (NAO)")
@@ -489,9 +505,9 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar_com_contagem(5, "Aguardando")
     print("ALT + S 2 vezes para fechar")
     send_keys("%s")
-    _esperar(1)
+    _esperar(2)
     send_keys("%s")
-    _esperar(1)
+    _esperar(2)
 
 
 def _imprimir_documentos(
