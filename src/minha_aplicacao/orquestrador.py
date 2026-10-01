@@ -88,6 +88,9 @@ def etapa_gerar_documentos_mha(driver):
 
 
 def etapa_faturar(app):
+    """Retorna o `app` do Flex a usar daqui pra frente - normalmente o
+    mesmo que foi passado, mas pode ser um NOVO objeto se algum carregamento
+    deu erro e precisou reabrir o Flex (ver automacao_flex.reabrir_flex)."""
     for info in db.buscar_romaneios_prontos_para_faturar():
         pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
 
@@ -106,6 +109,8 @@ def etapa_faturar(app):
                 print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
             except Exception as erro:
                 print(f"[flex] ERRO no carregamento {carregamento}: {erro!r} - tenta de novo no proximo ciclo")
+                app = automacao_flex.reabrir_flex(app)
+    return app
 
 
 def etapa_listagem(driver):
@@ -171,5 +176,7 @@ def executar_ciclo_mha(driver):
 
 
 def executar_ciclo_flex(app):
-    """A unica etapa que usa o app do FLEX - roda em worker_flex.py (VM Windows)."""
-    etapa_faturar(app)
+    """A unica etapa que usa o app do FLEX - roda em worker_flex.py (VM Windows).
+
+    Retorna o `app` a usar no proximo ciclo (ver etapa_faturar)."""
+    return etapa_faturar(app)

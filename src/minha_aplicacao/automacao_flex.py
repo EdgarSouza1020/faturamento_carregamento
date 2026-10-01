@@ -151,6 +151,27 @@ def fechar_flex(app) -> None:
         print(f"[AVISO] Nao consegui fechar o Flex sozinho: {erro!r}")
 
 
+def reabrir_flex(app):
+    """Fecha o Flex e abre de novo do zero (com login) - usar depois de um
+    erro no meio do preenchimento de um carregamento, quando a tela pode
+    ter ficado num estado desconhecido (ex: documento meio aberto).
+
+    Mais lento que tentar um ESC de recuperacao, mas bem mais confiavel:
+    garante um estado limpo de verdade, sem depender de adivinhar o que
+    ficou aberto na tela - e funciona mesmo se o Flex tiver travado de vez
+    (ESC nao adianta nada num app travado; fechar na forca sempre funciona).
+
+    Retorna o NOVO objeto `app` - quem chamou precisa passar a usar esse
+    daqui pra frente (o antigo processo foi fechado).
+    """
+    print("[recuperacao] Fechando e abrindo o Flex de novo, do zero...")
+    fechar_flex(app)
+    _esperar(2)
+    novo_app = abrir_flex()
+    fazer_login(novo_app)
+    return novo_app
+
+
 def fazer_login(app):
     """Faz o Login no FLEX"""
     with TravaAutomacaoDesktop():

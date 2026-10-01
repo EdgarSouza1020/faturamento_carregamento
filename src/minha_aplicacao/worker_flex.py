@@ -31,7 +31,7 @@ def main() -> None:
     try:
         while True:
             try:
-                executar_ciclo_flex(app)
+                app = executar_ciclo_flex(app)
             except Exception as erro:  # nao deixa o worker morrer por 1 erro
                 print(f"[worker_flex] Erro no ciclo: {erro!r}")
             time.sleep(INTERVALO_SEGUNDOS)
