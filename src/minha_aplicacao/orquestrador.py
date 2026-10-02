@@ -25,7 +25,12 @@ acessivel tanto do Linux quanto da VM Windows, nao uma pasta local.
 """
 from pathlib import Path
 
-import automacao_flex
+# automacao_flex NAO e importado aqui em cima de proposito: ele puxa
+# pywin32/pywinauto, que so existem no Windows. O worker_mha.py (Linux) usa
+# so as funcoes deste modulo que NAO precisam de automacao_flex - se o
+# import estivesse aqui no topo, carregar este arquivo no Linux ja
+# quebraria na hora, mesmo sem nunca chamar nada do Flex. O import mora
+# dentro de etapa_faturar (unica funcao que usa automacao_flex).
 import automacao_mha
 import config
 import db
@@ -91,6 +96,8 @@ def etapa_faturar(app):
     """Retorna o `app` do Flex a usar daqui pra frente - normalmente o
     mesmo que foi passado, mas pode ser um NOVO objeto se algum carregamento
     deu erro e precisou reabrir o Flex (ver automacao_flex.reabrir_flex)."""
+    import automacao_flex  # ver comentario la em cima dos imports do arquivo
+
     for info in db.buscar_romaneios_prontos_para_faturar():
         pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
 
