@@ -62,7 +62,7 @@ def main() -> None:
                 if not placa:
                     print("Roda a opcao 1 primeiro pra confirmar a placa.")
                     continue
-                m.confirmar_saida_portaria(driver, placa)
+                m.confirmar_saida_portaria(driver, placa, pedir_confirmacao=True)
                 print("Saida da portaria confirmada.")
 
             elif escolha == "0":

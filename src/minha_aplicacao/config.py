@@ -55,6 +55,12 @@ CONFIRMAR_ANTES_DE_GRAVAR = os.environ.get("CONFIRMAR_ANTES_DE_GRAVAR", "true").
     "1", "true", "yes",
 )
 
+# Mesma ideia, pro "Salvar" da saida da portaria no MHA (fecha o ciclo do
+# romaneio - acao real, sem volta facil).
+CONFIRMAR_SAIDA_PORTARIA = os.environ.get("CONFIRMAR_SAIDA_PORTARIA", "true").strip().lower() in (
+    "1", "true", "yes",
+)
+
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"

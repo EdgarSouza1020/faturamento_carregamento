@@ -393,14 +393,20 @@ def confirmar_acao_critica(mensagem: str) -> None:
     input(f"[CONFIRMACAO] {mensagem} Pressione Enter para continuar (Ctrl+C para abortar)...")
 
 
-def confirmar_saida_portaria(driver: WebDriver, placa: str, pedir_confirmacao: bool = True) -> None:
+def confirmar_saida_portaria(driver: WebDriver, placa: str, pedir_confirmacao: bool = None) -> None:
     """Registra a saida do deposito (Controle de Portaria > Saida (Deposito)).
 
     Preenche Peso Saida e Km Saida com 0 (igual o manual) e clica em
     'Salvar (Confirmar Saida do Deposito)'. Essa acao fecha o ciclo do
-    romaneio no MHA e NAO tem volta facil - por isso, por padrao, pede
-    confirmacao manual antes do clique final.
+    romaneio no MHA e NAO tem volta facil.
+
+    `pedir_confirmacao=None` (padrao) usa config.CONFIRMAR_SAIDA_PORTARIA -
+    passa True/False explicito pra forcar, independente do .env (ex: o
+    validar_mha.py sempre forca True, por ser uma ferramenta manual onde
+    ja tem alguem olhando a tela).
     """
+    if pedir_confirmacao is None:
+        pedir_confirmacao = config.CONFIRMAR_SAIDA_PORTARIA
     try:
         abrir_tela(driver, PAGINA_PORTARIA_SAIDA)
         driver.find_element(By.ID, "chkPlaca").click()
