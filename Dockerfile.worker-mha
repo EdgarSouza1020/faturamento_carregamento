@@ -24,4 +24,10 @@ COPY src/minha_aplicacao/ .
 # Sem tela nessa maquina - Chrome tem que rodar headless.
 ENV HEADLESS=true
 
+# Sem isso, o Python "segura" os print() num buffer e so mostra de vez em
+# quando (ou so quando o processo termina) porque o stdout dentro do
+# container nao e um terminal de verdade - o "docker logs -f" fica mudo
+# mesmo com tudo funcionando. Forca a saida a aparecer na hora.
+ENV PYTHONUNBUFFERED=1
+
 CMD ["python", "worker_mha.py"]
