@@ -23,6 +23,7 @@ tempo (etapa 5 junta arquivo gerado pelo MHA com arquivo gerado pelo FLEX)
 - por isso PASTA_COMPARTILHADA precisa ser uma pasta de rede de verdade,
 acessivel tanto do Linux quanto da VM Windows, nao uma pasta local.
 """
+from datetime import date
 from pathlib import Path
 
 # automacao_flex NAO e importado aqui em cima de proposito: ele puxa
@@ -60,7 +61,12 @@ def etapa_verificar_liberacao(driver):
 
             if placa:
                 db.marcar_liberado(fila_id, placa)
-                pasta = Path(config.PASTA_COMPARTILHADA) / f"{placa}_{romaneio}"
+                # Organiza por data (dia da liberacao) e depois por
+                # placa+romaneio - sem isso, PASTA_COMPARTILHADA vira uma
+                # unica pasta com centenas de subpastas misturadas depois
+                # de alguns meses. A data fica fixa assim que a pasta e
+                # criada aqui, mesmo que o romaneio demore dias pra fechar.
+                pasta = Path(config.PASTA_COMPARTILHADA) / date.today().isoformat() / f"{placa}_{romaneio}"
                 pasta.mkdir(parents=True, exist_ok=True)
                 db.definir_pasta_destino(fila_id, str(pasta))
                 print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")

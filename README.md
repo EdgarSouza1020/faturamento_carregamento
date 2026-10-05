@@ -47,7 +47,7 @@ Não é uma fila de mensagens (tipo RabbitMQ) — é mais simples que isso: duas
 |---|---|
 | `romaneio` | Número do romaneio (vem do n8n) |
 | `placa` | Placa do caminhão — **só é descoberta no MHA**, fica `NULL` até lá |
-| `pasta_destino` | Pasta (`<placa>_<romaneio>`) onde todos os PDFs desse romaneio são salvos |
+| `pasta_destino` | Pasta (`<data>/<placa>_<romaneio>`) onde todos os PDFs desse romaneio são salvos |
 | `status_liberacao` | `pendente` → `liberado` (ou `saiu_do_mha`, se o caminhão sumiu da lista antes de liberar) |
 | `status_romaneio_doc` | romaneio.pdf gerado |
 | `status_vale_pallet` | vale_pallet.pdf gerado |
@@ -125,7 +125,7 @@ Fica na raiz do projeto. Principais variáveis:
 | `COMPANHIA_MHA`, `PLANTA_MHA`, `USUARIO_MHA`, `SENHA_MHA` | Login do robô no MHA |
 | `LOGIN_FLEX`, `SENHA_FLEX` | Login do robô no FLEX |
 | `SSH_HOST`, `SSH_USER`, `SSH_PASSWORD`, `DB_*` | Túnel SSH + acesso ao Postgres de controle |
-| `PASTA_COMPARTILHADA` | Onde os PDFs são salvos — **precisa ser uma pasta de rede visível tanto pelo worker do MHA quanto pelo do FLEX** quando rodarem em máquinas diferentes |
+| `PASTA_COMPARTILHADA` | Onde os PDFs são salvos — **precisa ser uma pasta de rede visível tanto pelo worker do MHA quanto pelo do FLEX** quando rodarem em máquinas diferentes. Dentro dela, os arquivos ficam organizados em `<data>/<placa>_<romaneio>/` (uma pasta por dia, pra não acumular tudo junto) |
 | `HEADLESS` | `true`/`false` — Chrome visível ou não (MHA) |
 | `FATOR_ESPERA` | Multiplica todos os tempos de espera do FLEX — ajustar por máquina |
 | `CONFIRMAR_ANTES_DE_GRAVAR` | `true` (padrão) pausa e pede Enter antes de Gravar no FLEX. Mudar pra `false` só quando estiver confiante o suficiente pra rodar sem ninguém olhando |
@@ -147,7 +147,7 @@ python worker_flex.py   # na VM Windows dedicada
 
 ## Pendências conhecidas
 
-- **Pasta compartilhada:** hoje `PASTA_COMPARTILHADA` aponta pra uma pasta local (só funciona enquanto os dois workers rodam na mesma máquina, em teste). Falta configurar um compartilhamento de rede real entre o servidor Linux e a futura VM do FLEX.
+- **Pasta compartilhada:** já montada no servidor Linux via CIFS/SMB (`/DKR/volumes/scripts/faturamento/central_de_negocios_faturamento_montado/.../01_carregamento_mha`, registrada em `/etc/fstab` com `/etc/samba/credentials-faturamento`). Falta só a mesma pasta de rede ficar acessível também da futura VM do FLEX, pra `PASTA_COMPARTILHADA` apontar pro mesmo lugar dos dois lados.
 - **VM dedicada do FLEX:** ainda não existe (infra confirmou que consegue criar). Até lá, o `worker_flex.py` só pode rodar manualmente, numa máquina com FLEX instalado.
 - **`CONFIRMAR_ANTES_DE_GRAVAR`:** antes de rodar o `worker_flex.py` sem supervisão numa VM, mudar pra `false` no `.env` daquela máquina.
 - **Rastreabilidade de NF por pedido:** o FLEX fatura um carregamento inteiro de uma vez (1 Gravar, N notas impressas em sequência). Hoje todos os pedidos de um carregamento são marcados como faturados juntos, sem gravar qual nota corresponde a qual pedido (`nf_numero` fica `NULL`). Se precisar dessa rastreabilidade no futuro, envolve ler o número da nota na tela do FLEX — ainda não investigado.
