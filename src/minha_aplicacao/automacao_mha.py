@@ -42,6 +42,15 @@ def criar_driver(headless: bool | None = None) -> WebDriver:
     options.add_argument("--window-size=1280,900")
     if headless:
         options.add_argument("--headless=new")
+        # Dentro de Docker o Chrome roda como root, e a sandbox de
+        # seguranca dele recusa iniciar nessa condicao (e por isso o erro
+        # era "Chrome instance exited" sem mais detalhe nenhum). --no-sandbox
+        # desliga essa checagem - seguro aqui porque o container ja e
+        # isolado por si so. --disable-dev-shm-usage evita o Chrome travar
+        # por causa do /dev/shm pequeno que o Docker da por padrao.
+        options.add_argument("--no-sandbox")
+        options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--disable-gpu")
     # PDF baixa direto em vez de abrir no visualizador do Chrome; a pasta de
     # destino e definida a cada exportacao (ver _exportar_pdf_do_visualizador).
     options.add_experimental_option(
