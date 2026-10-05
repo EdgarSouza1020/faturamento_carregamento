@@ -26,7 +26,7 @@ CAMPO_USUARIO = "txtusrcodigo"
 CAMPO_SENHA = "txtusrSenha"
 BOTAO_LOGIN = "btnLogin"
 
-PASTA_EVIDENCIAS_ERRO = Path(__file__).resolve().parents[2] / "evidencias_erro"
+PASTA_EVIDENCIAS_ERRO = Path(__file__).resolve().parent / "evidencias_erro"
 
 
 def criar_driver(headless: bool | None = None) -> WebDriver:

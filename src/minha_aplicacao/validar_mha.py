@@ -14,7 +14,7 @@ from pathlib import Path
 
 import automacao_mha as m
 
-PASTA_SAIDA = Path(__file__).resolve().parents[2] / "data" / "saida"
+PASTA_SAIDA = Path(__file__).resolve().parent / "data" / "saida"
 
 
 def main() -> None:

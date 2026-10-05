@@ -20,7 +20,7 @@ from PIL import ImageChops
 
 import config
 
-PASTA_CHECKPOINTS = Path(__file__).resolve().parents[2] / "checkpoints"
+PASTA_CHECKPOINTS = Path(__file__).resolve().parent / "checkpoints"
 
 # Janela "Salvar como" que o FLEX abre para cada nota impressa em PDF.
 TITULO_JANELA_SALVAR_PDF = r"Salvar Saída de Impressão como"

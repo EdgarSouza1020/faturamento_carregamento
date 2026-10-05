@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pdf_utils import montar_pdf_final
 
-PASTA_SAIDA = Path(__file__).resolve().parents[2] / "data" / "saida"
+PASTA_SAIDA = Path(__file__).resolve().parent / "data" / "saida"
 
 
 def main() -> None:
