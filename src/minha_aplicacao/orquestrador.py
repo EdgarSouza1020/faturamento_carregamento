@@ -18,11 +18,18 @@ As etapas, na ordem em que cada romaneio avanca:
 
 As duas maquinas nunca se chamam diretamente - cada worker so fica de olho
 no mesmo banco (fila_romaneios) e age quando a etapa dele fica pronta.
-IMPORTANTE: os PDFs precisam ficar visiveis pras duas maquinas ao mesmo
-tempo (etapa 5 junta arquivo gerado pelo MHA com arquivo gerado pelo FLEX)
-- por isso PASTA_COMPARTILHADA precisa ser uma pasta de rede de verdade,
-acessivel tanto do Linux quanto da VM Windows, nao uma pasta local.
+
+Duas pastas de saida, com papeis diferentes (ver config.py):
+- PASTA_TRABALHO (subpasta "pasta_auxiliar" dentro da PASTA_COMPARTILHADA):
+  onde cada romaneio guarda seus arquivos "soltos" (romaneio.pdf,
+  vale_pallet.pdf, listagem_*.pdf, nf_*.pdf) enquanto ainda esta sendo
+  processado - visivel tanto do Linux quanto da VM Windows (etapa 5 junta
+  arquivo gerado pelo MHA com arquivo gerado pelo FLEX, entao os dois
+  precisam enxergar o mesmo lugar).
+- PASTA_COMPARTILHADA: so recebe o IMPRIMIR.pdf final, copiado pra la na
+  etapa 5 - e a unica coisa que quem for imprimir ve.
 """
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -61,12 +68,14 @@ def etapa_verificar_liberacao(driver):
 
             if placa:
                 db.marcar_liberado(fila_id, placa)
-                # Organiza por data (dia da liberacao) e depois por
-                # placa+romaneio - sem isso, PASTA_COMPARTILHADA vira uma
-                # unica pasta com centenas de subpastas misturadas depois
-                # de alguns meses. A data fica fixa assim que a pasta e
-                # criada aqui, mesmo que o romaneio demore dias pra fechar.
-                pasta = Path(config.PASTA_COMPARTILHADA) / date.today().isoformat() / f"{placa}_{romaneio}"
+                # Pasta de TRABALHO (nao a compartilhada "publica" - ver
+                # docstring do arquivo), organizada por data (dia da
+                # liberacao) e depois por placa+romaneio - sem isso, vira
+                # uma unica pasta com centenas de subpastas misturadas
+                # depois de alguns meses. A data fica fixa assim que a
+                # pasta e criada aqui, mesmo que o romaneio demore dias
+                # pra fechar.
+                pasta = Path(config.PASTA_TRABALHO) / date.today().isoformat() / f"{placa}_{romaneio}"
                 pasta.mkdir(parents=True, exist_ok=True)
                 db.definir_pasta_destino(fila_id, str(pasta))
                 print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")
@@ -163,13 +172,23 @@ def etapa_montar_arquivo_final():
         arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
 
         try:
-            montar_pdf_final(pasta, arquivos_e_copias)
+            arquivo_final = montar_pdf_final(pasta, arquivos_e_copias)
         except FileNotFoundError as erro:
             print(f"[pdf] Ainda falta arquivo para {info['romaneio']}: {erro}")
             continue
 
+        # So o IMPRIMIR.pdf vai pra pasta "publica" (PASTA_COMPARTILHADA) -
+        # os soltos ficam na pasta de trabalho. Reaproveita o <data>/<placa>_
+        # <romaneio> que a pasta de trabalho ja tem (em vez de recalcular a
+        # data de hoje aqui), pra nao desencontrar se isso rodar perto da
+        # meia-noite.
+        subcaminho = pasta.relative_to(config.PASTA_TRABALHO)
+        pasta_publica = Path(config.PASTA_COMPARTILHADA) / subcaminho
+        pasta_publica.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(arquivo_final, pasta_publica / arquivo_final.name)
+
         db.marcar_status(info["id"], "status_arquivo_final")
-        print(f"[pdf] Arquivo final montado para {info['romaneio']}")
+        print(f"[pdf] Arquivo final montado e copiado pra {pasta_publica}")
 
 
 def etapa_portaria(driver):

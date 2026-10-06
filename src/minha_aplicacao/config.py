@@ -88,9 +88,24 @@ DB_PASSWORD = os.environ.get("DB_PASSWORD")
 
 
 # =========================================================================
-# Pasta compartilhada (onde ficam os PDFs prontos pra portaria imprimir)
+# Pastas de saida
 # =========================================================================
+# Pasta COMPARTILHADA - de rede, onde a pessoa que for imprimir acessa.
+# Precisa ser uma pasta de rede de verdade, visivel tanto do Linux
+# (worker_mha) quanto da VM Windows (worker_flex) - os dois precisam
+# enxergar o mesmo lugar. So o PDF final (IMPRIMIR.pdf) fica aqui na
+# "raiz" (organizado em <data>/<placa>_<romaneio>/), pronto pra imprimir.
 PASTA_COMPARTILHADA = os.environ.get("PASTA_COMPARTILHADA", r"\\servidor\compartilhada")
+
+# Pasta AUXILIAR - uma subpasta "escondida" dentro da PASTA_COMPARTILHADA
+# (fora de onde quem for imprimir costuma olhar). E onde os arquivos
+# "soltos" de cada romaneio (romaneio.pdf, vale_pallet.pdf, listagem_*.pdf,
+# nf_*.pdf) ficam enquanto o romaneio ainda esta sendo processado - as duas
+# maquinas usam ela, ate a etapa final copiar so o resultado pra
+# PASTA_COMPARTILHADA. Nao precisa existir de antemao: e criada sozinha
+# na hora (mkdir) - se alguem apagar a pasta inteira, ela volta a nascer
+# sozinha no proximo romaneio que passar por ali.
+PASTA_TRABALHO = Path(PASTA_COMPARTILHADA) / "pasta_auxiliar"
 
 
 # =========================================================================
