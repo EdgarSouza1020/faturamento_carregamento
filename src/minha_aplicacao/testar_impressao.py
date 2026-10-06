@@ -33,11 +33,15 @@ def main() -> None:
     carregamento = argumentos[0]
     esperados = int(argumentos[1]) if len(argumentos) > 1 else None
 
-    # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio)
-    pasta = db.buscar_pasta_destino_do_carregamento(carregamento)
-    if pasta is None:
+    # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio).
+    # O banco guarda so a parte RELATIVA (ver nota em orquestrador.py) - cada
+    # maquina monta o caminho completo com a sua propria PASTA_TRABALHO.
+    subcaminho = db.buscar_pasta_destino_do_carregamento(carregamento)
+    if subcaminho is None:
         print(f"[AVISO] Nao achei a pasta do carregamento {carregamento} no banco - usando a pasta padrao.")
         pasta = Path(flex.config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
+    else:
+        pasta = Path(flex.config.PASTA_TRABALHO) / subcaminho
     print(f"Notas serao salvas em: {pasta}")
 
     app = flex.abrir_flex()

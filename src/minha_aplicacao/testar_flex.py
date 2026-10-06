@@ -14,8 +14,10 @@ do FLEX tiver quantidade de linhas diferente.
 Ex: python testar_flex.py 403 550541
 """
 import sys
+from pathlib import Path
 
 import automacao_flex as flex
+import config
 import db
 
 
@@ -28,11 +30,15 @@ def main() -> None:
     loja, carregamento = argumentos[0], argumentos[1]
     esperados = int(argumentos[2]) if len(argumentos) > 2 else None
 
-    # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio)
-    pasta = db.buscar_pasta_destino_do_carregamento(carregamento)
-    if pasta is None:
+    # As notas vao pra mesma pasta do romaneio e do vale pallet (placa_romaneio).
+    # O banco guarda so a parte RELATIVA (ver nota em orquestrador.py) - cada
+    # maquina monta o caminho completo com a sua propria PASTA_TRABALHO.
+    subcaminho = db.buscar_pasta_destino_do_carregamento(carregamento)
+    if subcaminho is None:
         print(f"[AVISO] Nao achei a pasta do carregamento {carregamento} no banco - usando a pasta padrao.")
+        pasta = None
     else:
+        pasta = Path(config.PASTA_TRABALHO) / subcaminho
         print(f"Notas serao salvas em: {pasta}")
 
     app = flex.abrir_flex()

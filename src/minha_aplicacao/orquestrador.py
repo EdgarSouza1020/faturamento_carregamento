@@ -28,6 +28,18 @@ Duas pastas de saida, com papeis diferentes (ver config.py):
   precisam enxergar o mesmo lugar).
 - PASTA_COMPARTILHADA: so recebe o IMPRIMIR.pdf final, copiado pra la na
   etapa 5 - e a unica coisa que quem for imprimir ve.
+
+IMPORTANTE sobre `pasta_destino` (coluna de fila_romaneios): guarda so a
+parte RELATIVA do caminho (ex: "2026-10-06/MJK0F95_180466"), NUNCA um
+caminho absoluto. Linux e Windows enxergam a MESMA pasta de rede por
+enderecos de texto diferentes (ex: "/DKR/volumes/..." no Linux,
+"X:\\...\\pasta_auxiliar\\..." no Windows) - se o banco guardasse o caminho
+absoluto de quem criou a pasta (sempre o worker_mha, no Linux), o
+worker_flex (Windows) leria esse MESMO texto e o Windows interpretaria
+errado (gerou bug real: notas "salvas com sucesso" num canto qualquer do
+disco C:, nao na pasta de rede). A funcao _pasta_local() abaixo e o unico
+lugar que faz essa conversao: relativo (do banco) + PASTA_TRABALHO (local
+de cada maquina) = caminho absoluto certo pra cada lado.
 """
 import shutil
 from datetime import date
@@ -45,6 +57,14 @@ import db
 from pdf_utils import montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
+
+
+def _pasta_local(info) -> Path:
+    """Converte o `pasta_destino` relativo (do banco) no caminho absoluto
+    de VERDADE nesta maquina - cada lado (Linux/Windows) tem sua propria
+    PASTA_TRABALHO, com sintaxe de caminho diferente pra mesma pasta de
+    rede. Ver nota no topo do arquivo."""
+    return Path(config.PASTA_TRABALHO) / info["pasta_destino"]
 
 
 def _tratar_falha_mha(info, erro):
@@ -68,16 +88,16 @@ def etapa_verificar_liberacao(driver):
 
             if placa:
                 db.marcar_liberado(fila_id, placa)
-                # Pasta de TRABALHO (nao a compartilhada "publica" - ver
-                # docstring do arquivo), organizada por data (dia da
-                # liberacao) e depois por placa+romaneio - sem isso, vira
-                # uma unica pasta com centenas de subpastas misturadas
-                # depois de alguns meses. A data fica fixa assim que a
-                # pasta e criada aqui, mesmo que o romaneio demore dias
-                # pra fechar.
-                pasta = Path(config.PASTA_TRABALHO) / date.today().isoformat() / f"{placa}_{romaneio}"
+                # Organizado por data (dia da liberacao) e depois por
+                # placa+romaneio - sem isso, vira uma unica pasta com
+                # centenas de subpastas misturadas depois de alguns meses.
+                # A data fica fixa assim que a pasta e criada aqui, mesmo
+                # que o romaneio demore dias pra fechar. So a parte
+                # RELATIVA vai pro banco (ver nota no topo do arquivo).
+                subcaminho = f"{date.today().isoformat()}/{placa}_{romaneio}"
+                pasta = Path(config.PASTA_TRABALHO) / subcaminho
                 pasta.mkdir(parents=True, exist_ok=True)
-                db.definir_pasta_destino(fila_id, str(pasta))
+                db.definir_pasta_destino(fila_id, subcaminho)
                 print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")
             elif info["tentativas_liberacao"] >= MAX_TENTATIVAS_LIBERACAO:
                 print(f"[liberacao] ALERTA: romaneio {romaneio} preso ha muito tempo aguardando liberacao")
@@ -90,7 +110,7 @@ def etapa_verificar_liberacao(driver):
 def etapa_gerar_documentos_mha(driver):
     for info in db.buscar_romaneios_liberados_pendentes("status_romaneio_doc"):
         try:
-            pasta = Path(info["pasta_destino"])
+            pasta = _pasta_local(info)
             automacao_mha.gerar_pdf_romaneio(driver, info["romaneio"], pasta)
             db.marcar_status(info["id"], "status_romaneio_doc")
             print(f"[mha] Romaneio doc gerado para {info['romaneio']}")
@@ -99,7 +119,7 @@ def etapa_gerar_documentos_mha(driver):
 
     for info in db.buscar_romaneios_liberados_pendentes("status_vale_pallet"):
         try:
-            pasta = Path(info["pasta_destino"])
+            pasta = _pasta_local(info)
             automacao_mha.gerar_pdf_vale_pallet(driver, info["romaneio"], pasta)
             db.marcar_status(info["id"], "status_vale_pallet")
             print(f"[mha] Vale pallet gerado para {info['romaneio']}")
@@ -125,7 +145,7 @@ def etapa_faturar(app):
         for carregamento, pedidos_do_carregamento in por_carregamento.items():
             try:
                 automacao_flex.faturar_carregamento(
-                    app, carregamento, pedidos_do_carregamento, info["pasta_destino"]
+                    app, carregamento, pedidos_do_carregamento, _pasta_local(info)
                 )
                 db.marcar_pedidos_do_carregamento_faturados(carregamento)
                 print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
@@ -138,7 +158,7 @@ def etapa_faturar(app):
 def etapa_listagem(driver):
     for info in db.buscar_romaneios_prontos_para_listagem():
         try:
-            pasta = Path(info["pasta_destino"])
+            pasta = _pasta_local(info)
             # A listagem e emitida 1x por loja (nao 1x pro romaneio
             # inteiro) - gera uma pra cada loja distinta que tem pedido
             # nesse romaneio, e so marca "feito" depois de gerar todas.
@@ -152,7 +172,7 @@ def etapa_listagem(driver):
 
 def etapa_montar_arquivo_final():
     for info in db.buscar_romaneios_prontos_para_arquivo_final():
-        pasta = Path(info["pasta_destino"])
+        pasta = _pasta_local(info)
 
         # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
         # pasta (um arquivo por nota, prefixo "nf_").
@@ -178,12 +198,11 @@ def etapa_montar_arquivo_final():
             continue
 
         # So o IMPRIMIR.pdf vai pra pasta "publica" (PASTA_COMPARTILHADA) -
-        # os soltos ficam na pasta de trabalho. Reaproveita o <data>/<placa>_
-        # <romaneio> que a pasta de trabalho ja tem (em vez de recalcular a
-        # data de hoje aqui), pra nao desencontrar se isso rodar perto da
-        # meia-noite.
-        subcaminho = pasta.relative_to(config.PASTA_TRABALHO)
-        pasta_publica = Path(config.PASTA_COMPARTILHADA) / subcaminho
+        # os soltos ficam na pasta de trabalho. info["pasta_destino"] ja E
+        # a parte relativa (<data>/<placa>_<romaneio>) - reaproveita ela
+        # em vez de recalcular a data de hoje aqui, pra nao desencontrar
+        # se isso rodar perto da meia-noite.
+        pasta_publica = Path(config.PASTA_COMPARTILHADA) / info["pasta_destino"]
         pasta_publica.mkdir(parents=True, exist_ok=True)
         shutil.copy2(arquivo_final, pasta_publica / arquivo_final.name)
 
