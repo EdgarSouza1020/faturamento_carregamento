@@ -47,7 +47,7 @@ Não é uma fila de mensagens (tipo RabbitMQ) — é mais simples que isso: duas
 |---|---|
 | `romaneio` | Número do romaneio (vem do n8n) |
 | `placa` | Placa do caminhão — **só é descoberta no MHA**, fica `NULL` até lá |
-| `pasta_destino` | Pasta (`<data>/<placa>_<romaneio>`) onde todos os PDFs desse romaneio são salvos |
+| `pasta_destino` | Pasta de **trabalho** (`PASTA_TRABALHO/<data>/<placa>_<romaneio>`) onde os PDFs soltos desse romaneio são gerados — ver `PASTA_TRABALHO` abaixo |
 | `status_liberacao` | `pendente` → `liberado` (ou `saiu_do_mha`, se o caminhão sumiu da lista antes de liberar) |
 | `status_romaneio_doc` | romaneio.pdf gerado |
 | `status_vale_pallet` | vale_pallet.pdf gerado |
@@ -125,7 +125,8 @@ Fica na raiz do projeto. Principais variáveis:
 | `COMPANHIA_MHA`, `PLANTA_MHA`, `USUARIO_MHA`, `SENHA_MHA` | Login do robô no MHA |
 | `LOGIN_FLEX`, `SENHA_FLEX` | Login do robô no FLEX |
 | `SSH_HOST`, `SSH_USER`, `SSH_PASSWORD`, `DB_*` | Túnel SSH + acesso ao Postgres de controle |
-| `PASTA_COMPARTILHADA` | Onde os PDFs são salvos — **precisa ser uma pasta de rede visível tanto pelo worker do MHA quanto pelo do FLEX** quando rodarem em máquinas diferentes. Dentro dela, os arquivos ficam organizados em `<data>/<placa>_<romaneio>/` (uma pasta por dia, pra não acumular tudo junto) |
+| `PASTA_COMPARTILHADA` | Pasta **pública** — onde quem for imprimir olha. Só recebe o `IMPRIMIR.pdf` final de cada romaneio, organizado em `<data>/<placa>_<romaneio>/`. Precisa ser uma pasta de rede visível tanto pelo worker do MHA quanto pelo do FLEX |
+| `PASTA_TRABALHO` | Calculada automaticamente (`PASTA_COMPARTILHADA/pasta_auxiliar`, não é variável de `.env`) — onde os arquivos **soltos** de cada romaneio (romaneio.pdf, vale_pallet.pdf, listagem_\*.pdf, nf_\*.pdf) ficam enquanto ele é processado. Fica "escondida" dentro da mesma pasta de rede, fora de onde quem for imprimir costuma olhar |
 | `HEADLESS` | `true`/`false` — Chrome visível ou não (MHA) |
 | `FATOR_ESPERA` | Multiplica todos os tempos de espera do FLEX — ajustar por máquina |
 | `CONFIRMAR_ANTES_DE_GRAVAR` | `true` (padrão) pausa e pede Enter antes de Gravar no FLEX. Mudar pra `false` só quando estiver confiante o suficiente pra rodar sem ninguém olhando |
