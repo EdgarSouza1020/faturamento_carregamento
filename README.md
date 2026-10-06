@@ -113,7 +113,8 @@ src/minha_aplicacao/
 ├── testar_impressao.py     # Ferramenta manual: testa só a parte de imprimir/salvar notas
 ├── testar_montagem.py      # Ferramenta manual: testa só a montagem do PDF final
 ├── descobrir_grade.py      # Ferramenta de apoio: inspeciona a grade de pedidos no FLEX
-└── descobrir_tela_documento.py  # Ferramenta de apoio: inspeciona campos de uma tela do FLEX
+├── descobrir_tela_documento.py  # Ferramenta de apoio: inspeciona campos de uma tela do FLEX
+└── dashboard.py            # RODA: painel Streamlit (somente leitura, container próprio)
 ```
 
 ## Configuração (`.env`)
@@ -146,6 +147,21 @@ python worker_flex.py   # na VM Windows dedicada
 
 **Testar uma etapa isolada:** usar as ferramentas `validar_mha.py`, `testar_flex.py`, `testar_impressao.py`, `testar_montagem.py` (ver descrição de cada uma acima).
 
+## Painel de acompanhamento (`dashboard.py`)
+
+Um 3º container, separado dos dois workers, rodando no mesmo servidor Linux. É **só leitura** — consulta `fila_romaneios`/`leitura_erp` pelo mesmo túnel SSH que os workers usam (`db.py`), mas nunca escreve nada. Sai do ar sem afetar o fluxo de faturamento.
+
+Mostra: quantos carregamentos foram faturados no período (com gráfico por dia/mês), quantos romaneios estão concluídos/em andamento, em que etapa cada romaneio está agora (tradução das colunas de status pra uma frase humana) e um alerta de "travado" pra romaneio sem nenhum avanço há mais de 2h. Atualiza sozinho a cada 30/60/120s (configurável na barra lateral).
+
+```
+docker build -f Dockerfile.dashboard -t dashboard-faturamento .
+docker rm -f dashboard-faturamento 2>/dev/null
+docker run -d --name dashboard-faturamento --restart unless-stopped \
+    --env-file .env -p 8501:8501 dashboard-faturamento
+```
+
+Acessa em `http://<ip-do-servidor>:8501`. Mesmo redeploy dos workers vale aqui: depois de um `git pull`, precisa `docker build` de novo (não basta `docker start` — ver seção de workers).
+
 ## Pendências conhecidas
 
 - **Pasta compartilhada:** já montada no servidor Linux via CIFS/SMB (`/DKR/volumes/scripts/faturamento/central_de_negocios_faturamento_montado/.../01_carregamento_mha`, registrada em `/etc/fstab` com `/etc/samba/credentials-faturamento`). Falta só a mesma pasta de rede ficar acessível também da futura VM do FLEX, pra `PASTA_COMPARTILHADA` apontar pro mesmo lugar dos dois lados.
@@ -154,6 +170,7 @@ python worker_flex.py   # na VM Windows dedicada
 - **Rastreabilidade de NF por pedido:** o FLEX fatura um carregamento inteiro de uma vez (1 Gravar, N notas impressas em sequência). Hoje todos os pedidos de um carregamento são marcados como faturados juntos, sem gravar qual nota corresponde a qual pedido (`nf_numero` fica `NULL`). Se precisar dessa rastreabilidade no futuro, envolve ler o número da nota na tela do FLEX — ainda não investigado.
 - **Nomes de tabela no n8n:** as tabelas foram renomeadas (`fila_faturamento` → `fila_romaneios`, `fila_faturamento_pedidos` → `leitura_erp`). O node Postgres do n8n que insere os dados precisa ser atualizado pra usar os nomes novos.
 - **Notificação da portaria:** depois do `IMPRIMIR.pdf` pronto, falta o aviso (Teams/WhatsApp, via n8n) pra portaria saber que pode imprimir.
+- **Painel sem login:** o `dashboard.py` não tem autenticação — qualquer pessoa na rede interna que souber o IP:porta consegue ver. Hoje isso é aceitável (dado interno, rede fechada), mas se o painel for exposto pra fora da rede da empresa, precisa de senha antes (Streamlit tem suporte nativo a partir de uma config simples, ou colocar atrás de um proxy com auth).
 
 ## Apêndice: lojas × documento do FLEX
 

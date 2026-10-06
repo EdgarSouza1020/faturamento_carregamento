@@ -292,3 +292,73 @@ def marcar_pedidos_do_carregamento_faturados(carregamento):
         """,
         (str(carregamento),),
     )
+
+
+# ---------------------------------------------------------------------------
+# Painel (dashboard.py) - consultas SOMENTE LEITURA, nenhum worker usa estas.
+# ---------------------------------------------------------------------------
+
+def buscar_romaneios_para_painel(data_inicio=None, data_fim=None):
+    """Uma linha por romaneio, com todos os status + progresso de faturamento
+    (pedidos ja faturados / total de pedidos), pro painel Streamlit.
+
+    `data_inicio`/`data_fim` (datetime) filtram por `criado_em` quando
+    informados - None em qualquer um dos dois significa "sem limite"
+    naquele lado.
+    """
+    condicoes = []
+    params = []
+    if data_inicio is not None:
+        condicoes.append("f.criado_em >= %s")
+        params.append(data_inicio)
+    if data_fim is not None:
+        condicoes.append("f.criado_em < %s")
+        params.append(data_fim)
+    where = f"WHERE {' AND '.join(condicoes)}" if condicoes else ""
+
+    return _executar(
+        f"""
+        SELECT
+            f.id, f.romaneio, f.placa, f.criado_em, f.atualizado_em,
+            f.status_liberacao, f.status_romaneio_doc, f.status_vale_pallet,
+            f.status_listagem, f.status_arquivo_final, f.status_portaria,
+            f.tentativas_liberacao,
+            COUNT(p.id) AS total_pedidos,
+            COUNT(p.id) FILTER (WHERE p.status_faturamento = 'feito') AS pedidos_faturados
+        FROM fila_romaneios f
+        LEFT JOIN leitura_erp p ON p.fila_id = f.id
+        {where}
+        GROUP BY f.id
+        ORDER BY f.criado_em DESC
+        """,
+        params,
+        retornar=True,
+    )
+
+
+def buscar_carregamentos_faturados_por_dia(data_inicio=None, data_fim=None):
+    """Quantidade de carregamentos DISTINTOS faturados, agrupada por dia do
+    faturamento (`atualizado_em` de leitura_erp) - base do grafico por
+    dia/mes do painel. Mesma regra de `data_inicio`/`data_fim` que acima."""
+    condicoes = ["status_faturamento = 'feito'"]
+    params = []
+    if data_inicio is not None:
+        condicoes.append("atualizado_em >= %s")
+        params.append(data_inicio)
+    if data_fim is not None:
+        condicoes.append("atualizado_em < %s")
+        params.append(data_fim)
+    where = f"WHERE {' AND '.join(condicoes)}"
+
+    return _executar(
+        f"""
+        SELECT date_trunc('day', atualizado_em)::date AS dia,
+               COUNT(DISTINCT carregamento) AS qtd
+        FROM leitura_erp
+        {where}
+        GROUP BY dia
+        ORDER BY dia
+        """,
+        params,
+        retornar=True,
+    )
