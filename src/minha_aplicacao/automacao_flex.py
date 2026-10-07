@@ -127,6 +127,44 @@ def _esperar_com_contagem(segundos: float, motivo: str) -> None:
     print(f"\r{motivo}: concluido.{' ' * 20}")
 
 
+def _janela_popup_do_flex(app):
+    """Se a janela em primeiro plano do Flex AGORA nao for a janela
+    principal (RP One), retorna ela - e algum aviso/confirmacao/erro que
+    apareceu por cima. None se estiver tudo normal (so a janela principal).
+
+    Usado tanto pra "adiantar" esperas fixas (ver _esperar_popup_do_flex -
+    o que estamos esperando e justamente esse popup aparecer) quanto pra
+    detectar um erro inesperado do proprio Flex no meio do fluxo (ver
+    ErroInesperadoFlex).
+    """
+    try:
+        janela = app.top_window()
+        titulo = janela.window_text() or ""
+    except Exception:
+        return None
+    if re.match(config.TITULO_JANELA_PRINCIPAL_REGEX, titulo, re.IGNORECASE):
+        return None
+    return janela
+
+
+def _esperar_popup_do_flex(app, timeout: float, motivo: str) -> None:
+    """Como _esperar_com_contagem, mas para assim que uma janela diferente
+    da principal aparecer no Flex (a confirmacao/aviso que esperamos nesse
+    ponto), em vez de dormir o tempo fixo inteiro. Se nada aparecer dentro
+    do timeout, segue o fluxo mesmo assim - vira uma espera fixa normal
+    (comportamento identico ao de antes, nunca pior)."""
+    limite = time.monotonic() + timeout * config.FATOR_ESPERA
+    while time.monotonic() < limite:
+        janela = _janela_popup_do_flex(app)
+        if janela is not None:
+            print(f"\n{motivo}: janela {janela.window_text()!r} apareceu, seguindo.")
+            return
+        restante = int(limite - time.monotonic())
+        print(f"\r{motivo}: faltam {restante}s ", end="", flush=True)
+        time.sleep(1)
+    print(f"\r{motivo}: nada apareceu em {int(timeout * config.FATOR_ESPERA)}s, seguindo mesmo assim.{' ' * 15}")
+
+
 def abrir_flex():
     """Executa o .exe do FLEX"""
     print("Abrindo o Flex...")
@@ -513,10 +551,10 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar(5)
     print("Clica em Gravar")
     send_keys("%+g")
-    _esperar_com_contagem(180, "Esperando aparecer a confirmacao de geracao")
+    _esperar_popup_do_flex(app, 180, "Esperando aparecer a confirmacao de geracao")
     print("Confirma Geracao? (SIM)")
     send_keys("{ENTER}")
-    _esperar_com_contagem(350, "Esperando concluir a geracao dos documentos")
+    _esperar_popup_do_flex(app, 350, "Esperando concluir a geracao dos documentos")
     print("Aperta Enter no pop-up (Documentos Gerados!)")
     send_keys("{ENTER}")
     _esperar_com_contagem(5, "Aguarda 5s de precuação")
@@ -532,7 +570,41 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar(3)
 
 
+class ErroInesperadoFlex(Exception):
+    """O Flex abriu uma janela que nao esperavamos nesse ponto do fluxo (na
+    pratica, ate agora: um erro proprio do Flex ao tentar imprimir).
+
+    So e usada dentro da etapa de IMPRESSAO (depois do Gravar) - por isso
+    quem pega essa excecao pode mandar repetir so a impressao, sem medo de
+    duplicar nota fiscal: o Gravar ja tinha acontecido antes, com sucesso.
+    """
+
+
+MAX_TENTATIVAS_IMPRESSAO = 2
+
+
 def _imprimir_documentos(
+    app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False
+) -> list[Path]:
+    """Tenta _tentar_imprimir_documentos ate MAX_TENTATIVAS_IMPRESSAO vezes,
+    repetindo so quando o Flex mostra uma janela de erro inesperada no meio
+    da impressao (acontece de vez em quando - parece bug do proprio Flex).
+
+    Nunca repete o Gravar: a nota ja foi gravada antes de chegar aqui, so a
+    parte de IMPRIMIR (Ctrl+I em diante) e refeita - exatamente o que
+    fazíamos manualmente pra contornar isso."""
+    for tentativa in range(1, MAX_TENTATIVAS_IMPRESSAO + 1):
+        try:
+            return _tentar_imprimir_documentos(
+                app, carregamento, pasta_destino, quantidade_esperada, modo_descoberta
+            )
+        except ErroInesperadoFlex as erro:
+            if tentativa == MAX_TENTATIVAS_IMPRESSAO:
+                raise
+            print(f"[impressao] {erro} - tentativa {tentativa}/{MAX_TENTATIVAS_IMPRESSAO}, tentando de novo...")
+
+
+def _tentar_imprimir_documentos(
     app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False
 ) -> list[Path]:
     """Na tela inicial: Ctrl+I (Impressao de Documento), imprime o carregamento
@@ -556,6 +628,15 @@ def _imprimir_documentos(
     send_keys("{ENTER}")
     print("Espera 90s de precaução")
     _esperar(90)
+
+    janela_erro = _janela_popup_do_flex(app)
+    if janela_erro is not None:
+        titulo = janela_erro.window_text()
+        print(f"[impressao] Janela inesperada no Flex: {titulo!r} - fechando com ENTER e tentando de novo")
+        send_keys("{ENTER}")
+        _esperar(2)
+        raise ErroInesperadoFlex(f"Flex mostrou uma janela inesperada durante a impressao: {titulo!r}")
+
     print("Clica em NÃO no aviso pra reenviar e-mail")
     send_keys("{RIGHT}")
     _esperar(2)
