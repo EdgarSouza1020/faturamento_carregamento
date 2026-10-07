@@ -590,22 +590,7 @@ def _imprimir_documentos(
     _esperar(1)
     send_keys("{ESC}")
     _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)    
+   
     
         
     # REPETINDO TODO O FLUXO DEPOIS DE CONTORNAR O ERRO
