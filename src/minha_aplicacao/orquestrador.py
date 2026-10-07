@@ -79,14 +79,24 @@ def _fechar_alerta_preso(driver) -> str | None:
 
     Fecha ele (aceita, equivalente a clicar "OK") pra desbloquear o proximo
     ciclo, e devolve o texto dele (se conseguir ler) so pra aparecer no log
-    e a gente entender o que o MHA estava reclamando."""
+    e a gente entender o que o MHA estava reclamando.
+
+    Le o texto e aceita em passos separados: mesmo se a leitura do texto
+    falhar por algum motivo, ainda tenta aceitar (o importante e
+    desbloquear o driver - o texto e so um bonus pro diagnostico)."""
     try:
         alerta = driver.switch_to.alert
-        texto = alerta.text
-        alerta.accept()
-        return texto
     except Exception:
         return None
+    try:
+        texto = alerta.text
+    except Exception:
+        texto = None
+    try:
+        alerta.accept()
+    except Exception:
+        pass
+    return texto
 
 
 def _tratar_falha_mha(info, erro, driver=None):
@@ -100,7 +110,7 @@ def _tratar_falha_mha(info, erro, driver=None):
         )
     elif isinstance(erro, UnexpectedAlertPresentException) and driver is not None:
         texto_alerta = _fechar_alerta_preso(driver)
-        detalhe = f" (texto do alerta: {texto_alerta!r})" if texto_alerta else " (nao consegui ler o texto)"
+        detalhe = f" (texto do alerta: {texto_alerta!r})" if texto_alerta is not None else " (nao consegui ler o texto)"
         print(
             f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio}{detalhe} "
             "- fechei o pop-up, tenta de novo no proximo ciclo"
