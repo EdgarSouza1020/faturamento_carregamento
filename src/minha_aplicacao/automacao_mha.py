@@ -360,7 +360,12 @@ def gerar_pdf_listagem(driver: WebDriver, romaneio: str, loja: str, pasta_destin
     inteiro) - por isso o nome do arquivo leva a loja, e essa funcao deve
     ser chamada 1x pra cada loja distinta que tem pedido nesse romaneio.
     """
-    destino = Path(pasta_destino) / f"listagem_{loja}.pdf"
+    # O campo Agente no MHA exige o codigo com 3 digitos (ex: "019", nao
+    # "19") - mesma convencao de config.documento_por_loja. Sem isso, a
+    # pesquisa nao acha nada e a listagem sai vazia (bug real: loja "19"
+    # nao retornou os itens, loja "019" retorna).
+    loja_formatada = str(loja).strip().zfill(3)
+    destino = Path(pasta_destino) / f"listagem_{loja_formatada}.pdf"
     try:
         abrir_tela(driver, PAGINA_LISTAGEM_VOLUME)
         driver.find_element(By.ID, "chkUsarRomaneio").click()
@@ -378,8 +383,8 @@ def gerar_pdf_listagem(driver: WebDriver, romaneio: str, loja: str, pasta_destin
 
         # Agente = codigo da loja
         driver.find_element(By.ID, "chkUsarAgecodigo").click()
-        driver.find_element(By.ID, "txtAgecodigoDe").send_keys(str(loja))
-        driver.find_element(By.ID, "txtAgeCodigoAte").send_keys(str(loja))
+        driver.find_element(By.ID, "txtAgecodigoDe").send_keys(loja_formatada)
+        driver.find_element(By.ID, "txtAgeCodigoAte").send_keys(loja_formatada)
 
         return _abrir_relatorio_e_exportar(
             driver, lambda: driver.find_element(By.ID, "btnVisualizar").click(), destino

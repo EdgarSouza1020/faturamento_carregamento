@@ -1,6 +1,5 @@
 """Automacao RPA do ERP FLEX (via pywinauto)."""
 import re
-import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -120,105 +119,12 @@ def _forcar_foco_no_flex(app) -> None:
 
 
 def _esperar_com_contagem(segundos: float, motivo: str) -> None:
-    """Como _esperar, mas mostra o tempo passando (1 linha atualizada a cada segundo).
-
-    De proposito SEM nenhuma leitura de janela aqui dentro - numa tentativa
-    anterior, checar o titulo da janela a cada segundo (pra "observar" sem
-    mudar nada) acabou atrasando a contagem de verdade: perguntar o titulo
-    pro Windows enquanto o Flex esta ocupado gerando documentos pode
-    TRAVAR ate ele responder, e isso prendia a propria contagem regressiva
-    junto. Por isso a observacao (ver _observar_janelas_em_fundo) roda numa
-    THREAD SEPARADA - essa contagem aqui nunca depende dela, sempre anda no
-    tempo certo."""
+    """Como _esperar, mas mostra o tempo passando (1 linha atualizada a cada segundo)"""
     total = int(segundos * config.FATOR_ESPERA)
     for restante in range(total, 0, -1):
         print(f"\r{motivo}: faltam {restante}s ", end="", flush=True)
         time.sleep(1)
     print(f"\r{motivo}: concluido.{' ' * 20}")
-
-
-def _titulo_janela_atual(app) -> str:
-    """So LEITURA - pega o titulo da janela em primeiro plano do Flex agora,
-    sem nunca mandar tecla nem clicar em nada. PODE DEMORAR (ver nota em
-    _esperar_com_contagem) - por isso so e chamada de dentro da thread de
-    _observar_janelas_em_fundo, nunca do fluxo principal."""
-    try:
-        janela = app.top_window()
-        return janela.window_text() or "<sem titulo>"
-    except Exception as erro:
-        return f"<nao consegui ler: {erro!r}>"
-
-
-def _observar_janelas_em_fundo(app, etapa: str, carregamento):
-    """Fica anotando, numa THREAD SEPARADA (pra nunca atrasar a espera
-    principal - ver nota em _esperar_com_contagem), o que aparece na tela
-    do Flex - SO LEITURA, nunca manda tecla nem decide nada. Dois sinais:
-
-    1. O titulo da janela em primeiro plano (igual antes, so que agora sem
-       atrasar nada - roda em paralelo).
-    2. Se as janelas "Confirmação" e "Aviso" (titulos reais, confirmados
-       olhando a tela de verdade) existem ou nao - essa e a mesma busca por
-       titulo que o pywinauto ja usa com sucesso pra achar a janela de
-       login (app.window(title=...)), bem mais confiavel que so olhar
-       app.top_window().
-
-    Retorna (parar, thread) - chama _parar_observador(parar, thread) depois.
-    """
-    PASTA_CHECKPOINTS.mkdir(exist_ok=True)
-    log = PASTA_CHECKPOINTS / f"janelas_{etapa}_{carregamento}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-    parar = threading.Event()
-
-    def _registrar(arquivo, inicio, texto):
-        linha = f"[+{time.monotonic() - inicio:6.1f}s] {texto}"
-        print(f"\n[observador] {linha}")
-        arquivo.write(linha + "\n")
-        arquivo.flush()
-
-    def _loop():
-        import comtypes
-        comtypes.CoInitialize()
-        try:
-            inicio = time.monotonic()
-            ultimo_topo = None
-            existe_confirmacao = None
-            existe_aviso = None
-            with open(log, "w", encoding="utf-8") as arquivo:
-                arquivo.write(f"Observando janelas do Flex - {etapa} (carregamento {carregamento})\n\n")
-                while not parar.is_set():
-                    titulo_topo = _titulo_janela_atual(app)
-                    if titulo_topo != ultimo_topo:
-                        _registrar(arquivo, inicio, f"janela em primeiro plano: {titulo_topo!r}")
-                        ultimo_topo = titulo_topo
-
-                    try:
-                        agora_confirmacao = app.window(title="Confirmação").exists()
-                    except Exception:
-                        agora_confirmacao = False
-                    if agora_confirmacao != existe_confirmacao:
-                        _registrar(arquivo, inicio, f"janela 'Confirmação' {'APARECEU' if agora_confirmacao else 'sumiu'}")
-                        existe_confirmacao = agora_confirmacao
-
-                    try:
-                        agora_aviso = app.window(title="Aviso").exists()
-                    except Exception:
-                        agora_aviso = False
-                    if agora_aviso != existe_aviso:
-                        _registrar(arquivo, inicio, f"janela 'Aviso' {'APARECEU' if agora_aviso else 'sumiu'}")
-                        existe_aviso = agora_aviso
-
-                    parar.wait(1)
-        finally:
-            comtypes.CoUninitialize()
-
-    thread = threading.Thread(target=_loop, daemon=True)
-    thread.start()
-    print(f"[observador] Anotando janelas em: {log}")
-    return parar, thread
-
-
-def _parar_observador(parar, thread) -> None:
-    parar.set()
-    thread.join(timeout=5)
 
 
 def abrir_flex():
@@ -518,18 +424,12 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
     Em producao (worker_flex.py), ver gravar_carregamento/imprimir_carregamento
     - as mesmas duas partes, só que chamadas separadamente, pra nunca
     arriscar repetir o Gravar numa recuperacao de erro na impressao."""
-    observador = _observar_janelas_em_fundo(app, "faturar", carregamento)
-    try:
-        with TravaAutomacaoDesktop():
-            _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
-            if not gravar:
-                return []
-            _confirmar_e_gravar(app, carregamento)
-            return _imprimir_documentos(
-                app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada
-            )
-    finally:
-        _parar_observador(*observador)
+    with TravaAutomacaoDesktop():
+        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
+        if not gravar:
+            return []
+        _confirmar_e_gravar(app, carregamento)
+        return _imprimir_documentos(app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada)
 
 
 def _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada) -> None:
@@ -606,13 +506,9 @@ def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> No
     foi gravado - assim, se a etapa de IMPRIMIR falhar e precisar reabrir o
     Flex, a recuperacao pula direto pra imprimir de novo, sem repetir o
     Gravar (evita gerar a mesma nota fiscal 2x)."""
-    observador = _observar_janelas_em_fundo(app, "gravar", carregamento)
-    try:
-        with TravaAutomacaoDesktop():
-            _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
-            _confirmar_e_gravar(app, carregamento)
-    finally:
-        _parar_observador(*observador)
+    with TravaAutomacaoDesktop():
+        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
+        _confirmar_e_gravar(app, carregamento)
 
 
 def imprimir_carregamento(
@@ -622,14 +518,10 @@ def imprimir_carregamento(
     carregamento ja aconteceu antes (ver gravar_carregamento). Funciona
     tambem pra reimprimir uma nota ja gerada em outra execucao (mesma
     ideia de sempre usada por testar_impressao.py)."""
-    observador = _observar_janelas_em_fundo(app, "imprimir", carregamento)
-    try:
-        with TravaAutomacaoDesktop():
-            return _imprimir_documentos(
-                app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta
-            )
-    finally:
-        _parar_observador(*observador)
+    with TravaAutomacaoDesktop():
+        return _imprimir_documentos(
+            app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta
+        )
 
 
 def _gravar_e_gerar_documentos(app) -> None:
@@ -678,7 +570,7 @@ def _imprimir_documentos(
     _esperar(10)
     print("Enter pra confirmar todas as lojas")
     send_keys("{ENTER}")
-    _esperar_com_contagem(90, "Espera de precaução")
+    _esperar_com_contagem(120, "Espera de precaução")
     print("Clica em NÃO no aviso pra reenviar e-mail")
     send_keys("{RIGHT}")
     _esperar(2)
@@ -687,6 +579,63 @@ def _imprimir_documentos(
     print("Aperta Enter no aviso final")
     send_keys("{ENTER}")
     _esperar(2)
+    
+    
+    # VÁRIOS ESC's para "CONTORNAR" o problema do ERRO DE IMPRESSAO DO FLEX
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)
+    send_keys("{ESC}")
+    _esperar(1)    
+    
+        
+    # REPETINDO TODO O FLUXO DEPOIS DE CONTORNAR O ERRO
+    print("Acessando CTRL+I (Impressao de Documento)")
+    send_keys("^i")
+    _esperar(2)
+    print("Navega ate o campo carregamento")
+    send_keys("{DOWN}")
+    _esperar(1)
+    send_keys("{DOWN}")
+    _esperar(1)
+    print(f"Preenche o carregamento: {carregamento}")
+    send_keys(str(carregamento))
+    _esperar_com_contagem(4, "Aguardando")
+    send_keys("{ENTER}")
+    print("Aguarda 10s de precaução")
+    _esperar(10)
+    print("Enter pra confirmar todas as lojas")
+    send_keys("{ENTER}")
+    _esperar_com_contagem(120, "Espera de precaução")
+    print("Clica em NÃO no aviso pra reenviar e-mail")
+    send_keys("{RIGHT}")
+    _esperar(2)
+    send_keys("{ENTER}")
+    _esperar(2)
+    print("Aperta Enter no aviso final")
+    send_keys("{ENTER}")
+    _esperar(2)
+    
+        
     return _salvar_notas_em_pdf(app, carregamento, pasta_destino, quantidade_esperada, modo_descoberta)
 
 
