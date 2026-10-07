@@ -143,9 +143,18 @@ def etapa_faturar(app):
             por_carregamento.setdefault(pedido["carregamento"], []).append(pedido)
 
         for carregamento, pedidos_do_carregamento in por_carregamento.items():
+            loja = pedidos_do_carregamento[0]["loja"]
             try:
-                automacao_flex.faturar_carregamento(
-                    app, carregamento, pedidos_do_carregamento, _pasta_local(info)
+                # So grava se esse carregamento AINDA NAO tiver sido gravado
+                # antes (ver automacao_flex.gravar_carregamento) - essencial
+                # numa recuperacao apos erro na impressao: sem essa checagem,
+                # reabrir o Flex e tentar de novo geraria a mesma nota fiscal
+                # 2x (o Gravar ja tinha dado certo, so a impressao falhou).
+                if not db.carregamento_esta_gravado(carregamento):
+                    automacao_flex.gravar_carregamento(app, loja, carregamento, len(pedidos_do_carregamento))
+                    db.marcar_carregamento_gravado(carregamento)
+                automacao_flex.imprimir_carregamento(
+                    app, carregamento, _pasta_local(info), len(pedidos_do_carregamento)
                 )
                 db.marcar_pedidos_do_carregamento_faturados(carregamento)
                 print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")

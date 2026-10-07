@@ -448,20 +448,29 @@ def _finalizar_cabecalho_8050() -> None:
 
 
 def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=None, gravar=True) -> list[Path]:
-    """Acessa o documento (8030 ou 8050) da loja, preenche o cabecalho e
-    garante "Sim" na coluna Gerar de todas as linhas da tabela de pedidos.
+    """Acessa o documento (8030 ou 8050) da loja, preenche o cabecalho,
+    GRAVA (gera a nota fiscal) e IMPRIME (salva os PDFs) - usada pelas
+    ferramentas de teste (testar_flex.py, descobrir_grade.py), que querem
+    o fluxo inteiro numa chamada so.
 
     `quantidade_esperada` (opcional) e a quantidade de pedidos do carregamento
     segundo o banco; so gera um aviso se a tabela do FLEX tiver outra.
     `pasta_destino` e onde os PDFs das notas sao salvos (um por nota).
     Retorna a lista de PDFs salvos.
     Com `gravar=False` para no checkpoint, sem Gravar nem imprimir (retorna []).
-    """
+
+    Em producao (worker_flex.py), ver gravar_carregamento/imprimir_carregamento
+    - as mesmas duas partes, só que chamadas separadamente, pra nunca
+    arriscar repetir o Gravar numa recuperacao de erro na impressao."""
     with TravaAutomacaoDesktop():
-        return _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar)
+        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
+        if not gravar:
+            return []
+        _confirmar_e_gravar(app, carregamento)
+        return _imprimir_documentos(app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada)
 
 
-def _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar) -> list[Path]:
+def _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada) -> None:
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
     _esperar(4)
@@ -507,11 +516,10 @@ def _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar
         raise ValueError(f"Documento {num_documento} sem sequencia de teclas definida")
 
     marcar_todas_as_linhas(app, quantidade_esperada)
-
     capturar_checkpoint(app, f"cabecalho_{carregamento}")
-    if not gravar:
-        return []
 
+
+def _confirmar_e_gravar(app, carregamento) -> None:
     if config.CONFIRMAR_ANTES_DE_GRAVAR:
         confirmar_acao_critica(
             app,
@@ -520,30 +528,38 @@ def _faturar(app, loja, carregamento, quantidade_esperada, pasta_destino, gravar
         )
     _gravar_e_gerar_documentos(app)
 
+
+def _pasta_ou_padrao(pasta_destino, carregamento) -> Path:
     if pasta_destino is None:
-        pasta_destino = Path(config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
-    return _imprimir_documentos(app, carregamento, Path(pasta_destino), quantidade_esperada)
+        return Path(config.PASTA_COMPARTILHADA) / f"notas_{carregamento}"
+    return Path(pasta_destino)
 
 
-def faturar_carregamento(app, carregamento, pedidos, pasta_destino) -> list[Path]:
-    """Fatura todos os pedidos de um carregamento de uma vez so (o Flex abre
-    a tela 1x por carregamento, nao 1x por pedido) e salva os PDFs das
-    notas em `pasta_destino`.
+def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> None:
+    """So PREENCHE o cabecalho e GRAVA (gera a nota fiscal de verdade) -
+    nao imprime (ver imprimir_carregamento).
 
-    `pedidos` e a lista de pedidos pendentes desse carregamento (formato de
-    db.buscar_pedidos_pendentes_de_faturamento) - todos sao sempre da mesma
-    loja (carregamentos diferentes agrupam lojas diferentes), entao usamos
-    a loja do primeiro.
+    De proposito separada da impressao: quem chama (orquestrador.etapa_faturar)
+    so chama essa funcao se o banco disser que esse carregamento AINDA NAO
+    foi gravado - assim, se a etapa de IMPRIMIR falhar e precisar reabrir o
+    Flex, a recuperacao pula direto pra imprimir de novo, sem repetir o
+    Gravar (evita gerar a mesma nota fiscal 2x)."""
+    with TravaAutomacaoDesktop():
+        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
+        _confirmar_e_gravar(app, carregamento)
 
-    "Caminho simples": nao ha rastreabilidade de NF por pedido aqui - se
-    essa funcao terminar sem lancar excecao, TODOS os pedidos passados
-    foram faturados (quem chama deve marcar todos como feito no banco,
-    ver db.marcar_pedidos_do_carregamento_faturados).
-    """
-    if not pedidos:
-        return []
-    loja = pedidos[0]["loja"]
-    return faturar(app, loja, carregamento, quantidade_esperada=len(pedidos), pasta_destino=pasta_destino)
+
+def imprimir_carregamento(
+    app, carregamento, pasta_destino=None, quantidade_esperada=None, modo_descoberta=False
+) -> list[Path]:
+    """So IMPRIME/salva as notas em PDF - pressupoe que o Gravar desse
+    carregamento ja aconteceu antes (ver gravar_carregamento). Funciona
+    tambem pra reimprimir uma nota ja gerada em outra execucao (mesma
+    ideia de sempre usada por testar_impressao.py)."""
+    with TravaAutomacaoDesktop():
+        return _imprimir_documentos(
+            app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta
+        )
 
 
 def _gravar_e_gerar_documentos(app) -> None:

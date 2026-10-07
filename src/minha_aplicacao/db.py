@@ -277,6 +277,31 @@ def marcar_pedido_faturado(pedido_id, nf_numero):
     )
 
 
+def carregamento_esta_gravado(carregamento) -> bool:
+    """True se o Gravar (gera a nota fiscal de verdade no Flex) desse
+    carregamento ja foi confirmado antes - mesmo que a impressao/salvamento
+    das notas em PDF ainda nao tenha terminado.
+
+    Usado pra NUNCA repetir o Gravar numa recuperacao de erro na impressao
+    (ver orquestrador.etapa_faturar e automacao_flex.gravar_carregamento) -
+    sem isso, reabrir o Flex e tentar de novo depois de 2 falhas na
+    impressao geraria a mesma nota fiscal 2x.
+    """
+    linhas = _executar(
+        "SELECT 1 FROM leitura_erp WHERE carregamento = %s AND status_gravado = 'feito' LIMIT 1",
+        (str(carregamento),),
+        retornar=True,
+    )
+    return bool(linhas)
+
+
+def marcar_carregamento_gravado(carregamento):
+    _executar(
+        "UPDATE leitura_erp SET status_gravado = 'feito', atualizado_em = now() WHERE carregamento = %s",
+        (str(carregamento),),
+    )
+
+
 def marcar_pedidos_do_carregamento_faturados(carregamento):
     """Marca TODOS os pedidos desse carregamento como faturados de uma vez.
 
