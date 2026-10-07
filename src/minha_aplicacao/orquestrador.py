@@ -45,6 +45,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
+from selenium.common.exceptions import UnexpectedAlertPresentException
+
 # automacao_flex NAO e importado aqui em cima de proposito: ele puxa
 # pywin32/pywinauto, que so existem no Windows. O worker_mha.py (Linux) usa
 # so as funcoes deste modulo que NAO precisam de automacao_flex - se o
@@ -67,7 +69,27 @@ def _pasta_local(info) -> Path:
     return Path(config.PASTA_TRABALHO) / info["pasta_destino"]
 
 
-def _tratar_falha_mha(info, erro):
+def _fechar_alerta_preso(driver) -> str | None:
+    """O MHA as vezes abre um alert() nativo do navegador (fora do controle
+    da Selenium) que a automacao nao esperava. Enquanto ele ficar na tela,
+    QUALQUER comando seguinte no driver falha com UnexpectedAlertPresentException
+    - sempre o MESMO erro, pra sempre, ate alguem fechar esse alert (e isso
+    bloqueia os outros romaneios tambem, nao so o que disparou o alerta,
+    porque o driver e compartilhado entre todos).
+
+    Fecha ele (aceita, equivalente a clicar "OK") pra desbloquear o proximo
+    ciclo, e devolve o texto dele (se conseguir ler) so pra aparecer no log
+    e a gente entender o que o MHA estava reclamando."""
+    try:
+        alerta = driver.switch_to.alert
+        texto = alerta.text
+        alerta.accept()
+        return texto
+    except Exception:
+        return None
+
+
+def _tratar_falha_mha(info, erro, driver=None):
     """Uma falha em um romaneio nao pode derrubar os outros."""
     romaneio = info["romaneio"]
     if isinstance(erro, automacao_mha.RomaneioForaDaLista):
@@ -75,6 +97,13 @@ def _tratar_falha_mha(info, erro):
         print(
             f"[mha] ALERTA: romaneio {romaneio} nao esta mais na lista do MHA "
             "(caminhao ja saiu) - marcado como 'saiu_do_mha' e ignorado daqui pra frente"
+        )
+    elif isinstance(erro, UnexpectedAlertPresentException) and driver is not None:
+        texto_alerta = _fechar_alerta_preso(driver)
+        detalhe = f" (texto do alerta: {texto_alerta!r})" if texto_alerta else " (nao consegui ler o texto)"
+        print(
+            f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio}{detalhe} "
+            "- fechei o pop-up, tenta de novo no proximo ciclo"
         )
     else:
         print(f"[mha] ERRO no romaneio {romaneio}: {erro!r} - tenta de novo no proximo ciclo")
@@ -104,7 +133,7 @@ def etapa_verificar_liberacao(driver):
             else:
                 db.incrementar_tentativa_liberacao(fila_id)
         except Exception as erro:
-            _tratar_falha_mha(info, erro)
+            _tratar_falha_mha(info, erro, driver)
 
 
 def etapa_gerar_documentos_mha(driver):
@@ -115,7 +144,7 @@ def etapa_gerar_documentos_mha(driver):
             db.marcar_status(info["id"], "status_romaneio_doc")
             print(f"[mha] Romaneio doc gerado para {info['romaneio']}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro)
+            _tratar_falha_mha(info, erro, driver)
 
     for info in db.buscar_romaneios_liberados_pendentes("status_vale_pallet"):
         try:
@@ -124,7 +153,7 @@ def etapa_gerar_documentos_mha(driver):
             db.marcar_status(info["id"], "status_vale_pallet")
             print(f"[mha] Vale pallet gerado para {info['romaneio']}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro)
+            _tratar_falha_mha(info, erro, driver)
 
 
 def etapa_faturar(app):
@@ -176,7 +205,7 @@ def etapa_listagem(driver):
             db.marcar_status(info["id"], "status_listagem")
             print(f"[mha] Listagem gerada para {info['romaneio']}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro)
+            _tratar_falha_mha(info, erro, driver)
 
 
 def etapa_montar_arquivo_final():
