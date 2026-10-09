@@ -212,6 +212,8 @@ def _fazer_login(app):
     send_keys("{ESC}")
     send_keys("{ESC}")
     send_keys("{ESC}")
+    send_keys("{ESC}")
+    send_keys("{ESC}")
 
 
    
