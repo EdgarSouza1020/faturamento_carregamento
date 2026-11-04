@@ -161,6 +161,7 @@ def buscar_romaneios_prontos_para_faturar():
         FROM fila_romaneios f
         INNER JOIN leitura_erp p ON p.fila_id = f.id
         WHERE f.status_liberacao = 'liberado' AND p.status_faturamento = 'pendente'
+          AND NOT p.precisa_manual
         """,
         retornar=True,
     )
@@ -258,11 +259,54 @@ def buscar_pedidos_pendentes_de_faturamento(fila_id):
         """
         SELECT id, carregamento, pedido, unidade, especie, loja
         FROM leitura_erp
-        WHERE fila_id = %s AND status_faturamento = 'pendente'
+        WHERE fila_id = %s AND status_faturamento = 'pendente' AND NOT precisa_manual
         ORDER BY carregamento, pedido
         """,
         (fila_id,),
         retornar=True,
+    )
+
+
+def marcar_inicio_faturamento(fila_id):
+    """Grava a hora em que o FLEX COMECOU a trabalhar nesse romaneio (so na
+    primeira vez - tentativas seguintes nao zeram o relogio). E daqui que o
+    n8n conta os 30 min do alerta de atraso, pra a espera na fila (o FLEX
+    fatura um romaneio por vez) nao contar contra o prazo."""
+    _executar(
+        """
+        UPDATE fila_romaneios
+        SET faturamento_iniciado_em = now(), atualizado_em = now()
+        WHERE id = %s AND faturamento_iniciado_em IS NULL
+        """,
+        (fila_id,),
+    )
+
+
+def registrar_falha_faturamento(carregamento) -> int:
+    """Conta mais uma tentativa que falhou nesse carregamento e devolve o
+    total de falhas ate agora."""
+    linhas = _executar(
+        """
+        UPDATE leitura_erp
+        SET tentativas_faturamento = tentativas_faturamento + 1, atualizado_em = now()
+        WHERE carregamento = %s
+        RETURNING tentativas_faturamento
+        """,
+        (str(carregamento),),
+        retornar=True,
+    )
+    return max(linha["tentativas_faturamento"] for linha in linhas)
+
+
+def marcar_carregamento_precisa_manual(carregamento):
+    """Desiste desse carregamento: o worker para de tentar e segue pro proximo
+    da fila. O status_faturamento continua 'pendente' de proposito - assim a
+    listagem/arquivo final/portaria desse romaneio tambem NAO andam sozinhas
+    (o faturamento termina tudo na mao). O n8n avisa por e-mail quem esta com
+    precisa_manual = true e notificado_manual = false."""
+    _executar(
+        "UPDATE leitura_erp SET precisa_manual = true, atualizado_em = now() WHERE carregamento = %s",
+        (str(carregamento),),
     )
 
 

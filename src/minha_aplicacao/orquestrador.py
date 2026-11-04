@@ -173,6 +173,7 @@ def etapa_faturar(app):
     import automacao_flex  # ver comentario la em cima dos imports do arquivo
 
     for info in db.buscar_romaneios_prontos_para_faturar():
+        db.marcar_inicio_faturamento(info["id"])
         pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
 
         # A tela do FLEX abre 1x por carregamento e fatura todos os pedidos
@@ -198,7 +199,18 @@ def etapa_faturar(app):
                 db.marcar_pedidos_do_carregamento_faturados(carregamento)
                 print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
             except Exception as erro:
-                print(f"[flex] ERRO no carregamento {carregamento}: {erro!r} - tenta de novo no proximo ciclo")
+                falhas = db.registrar_falha_faturamento(carregamento)
+                if falhas >= config.MAX_TENTATIVAS_FATURAMENTO:
+                    db.marcar_carregamento_precisa_manual(carregamento)
+                    print(
+                        f"[flex] ERRO no carregamento {carregamento}: {erro!r} - {falhas} falha(s), "
+                        "desisti: marcado pra faturar MANUALMENTE, seguindo pro proximo"
+                    )
+                else:
+                    print(
+                        f"[flex] ERRO no carregamento {carregamento}: {erro!r} - falha {falhas}/"
+                        f"{config.MAX_TENTATIVAS_FATURAMENTO}, tenta de novo no proximo ciclo"
+                    )
                 app = automacao_flex.reabrir_flex(app)
     return app
 

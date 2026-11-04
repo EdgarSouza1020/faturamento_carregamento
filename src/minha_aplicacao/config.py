@@ -61,6 +61,11 @@ CONFIRMAR_SAIDA_PORTARIA = os.environ.get("CONFIRMAR_SAIDA_PORTARIA", "true").st
     "1", "true", "yes",
 )
 
+# Quantas vezes o worker tenta faturar o MESMO carregamento antes de desistir
+# e marcar como "precisa de ajuda manual" (o pessoal do faturamento e avisado
+# por e-mail, via n8n, e o worker segue pro proximo da fila).
+MAX_TENTATIVAS_FATURAMENTO = int(os.environ.get("MAX_TENTATIVAS_FATURAMENTO", "2"))
+
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"
