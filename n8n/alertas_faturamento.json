@@ -1,0 +1,359 @@
+{
+  "name": "Alertas do faturamento (manual, atraso, tabela)",
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "A cada 2 min (manual)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a2",
+      "name": "Buscar carregamentos manuais",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.placa, f.romaneio, p.carregamento,\n       bool_or(p.status_gravado = 'feito') AS nota_ja_gerada\nFROM leitura_erp p\nJOIN fila_romaneios f ON f.id = p.fila_id\nWHERE p.precisa_manual AND NOT p.notificado_manual\nGROUP BY f.placa, f.romaneio, p.carregamento\nORDER BY f.romaneio, p.carregamento;",
+        "options": {}
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Montar e-mail (manual)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst th = 'border:1px solid #999;padding:6px 10px;background:#f2f2f2;text-align:left';\nconst td = 'border:1px solid #999;padding:6px 10px';\nconst linhas = $input.all().map(i => i.json);\nconst corpo = linhas.map(l => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(l.carregamento)}</td><td style=\"${td}\">${l.nota_ja_gerada ? 'Sim - falta só imprimir/salvar os PDFs' : 'Não'}</td></tr>`).join('');\nconst html = `<p><b>⚠️ FATURAR MANUALMENTE</b> - o robô não conseguiu concluir estes carregamentos:</p>\n<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\">\n<tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Carregamento</th><th style=\"${th}\">NF já gerada no FLEX?</th></tr>${corpo}</table>`;\nreturn [{ json: { html, qtd: linhas.length, carregamentos: linhas.map(l => l.carregamento) } }];"
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Enviar e-mail (manual)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "SEU_EMAIL@empresa.com.br",
+        "toEmail": "faturamento@empresa.com.br",
+        "subject": "={{ '⚠️ Faturar MANUALMENTE: ' + $json.qtd + ' carregamento(s)' }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a5",
+      "name": "Marcar como avisado (manual)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE leitura_erp SET notificado_manual = true WHERE carregamento::text = ANY(string_to_array('{{ $('Montar e-mail (manual)').first().json.carregamentos.join(',') }}', ','));",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1",
+      "name": "A cada 2 min (atraso)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "name": "Buscar romaneios atrasados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.id, f.placa, f.romaneio,\n       to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,\n       round(extract(epoch FROM (now() - f.faturamento_iniciado_em)) / 60)::int AS minutos,\n       CASE\n         WHEN f.status_romaneio_doc <> 'feito' THEN 'Romaneio (MHA)'\n         WHEN f.status_vale_pallet <> 'feito' THEN 'Vale pallet (MHA)'\n         WHEN EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito') THEN 'Faturamento (FLEX)'\n         WHEN f.status_listagem <> 'feito' THEN 'Listagem (MHA)'\n         WHEN f.status_arquivo_final <> 'feito' THEN 'Arquivo final (IMPRIMIR.pdf)'\n         ELSE 'Portaria (MHA)'\n       END AS parou_em\nFROM fila_romaneios f\nWHERE f.status_portaria <> 'feito'\n  AND f.faturamento_iniciado_em < now() - interval '30 minutes'\n  AND NOT f.notificado_atraso\n  AND NOT EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.precisa_manual)\nORDER BY f.faturamento_iniciado_em;",
+        "options": {}
+      }
+    },
+    {
+      "id": "b3",
+      "name": "Montar e-mail (atraso)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst th = 'border:1px solid #999;padding:6px 10px;background:#f2f2f2;text-align:left';\nconst td = 'border:1px solid #999;padding:6px 10px';\nconst linhas = $input.all().map(i => i.json);\nconst corpo = linhas.map(l => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(l.inicio_flex)}</td><td style=\"${td}\">${esc(l.minutos)} min</td><td style=\"${td}\">${esc(l.parou_em)}</td></tr>`).join('');\nconst html = `<p><b>⏱️ ATRASO</b> - estes romaneios passaram de 30 minutos desde que o FLEX começou e ainda não concluíram. Verifique:</p>\n<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\">\n<tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Início no FLEX</th><th style=\"${th}\">Tempo</th><th style=\"${th}\">Etapa pendente</th></tr>${corpo}</table>`;\nreturn [{ json: { html, qtd: linhas.length, ids: linhas.map(l => l.id) } }];"
+      }
+    },
+    {
+      "id": "b4",
+      "name": "Enviar e-mail (atraso)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "SEU_EMAIL@empresa.com.br",
+        "toEmail": "faturamento@empresa.com.br",
+        "subject": "={{ '⏱️ ATRASO no faturamento: ' + $json.qtd + ' romaneio(s)' }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b5",
+      "name": "Marcar como avisado (atraso)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE fila_romaneios SET notificado_atraso = true WHERE id IN ({{ $('Montar e-mail (atraso)').first().json.ids.join(',') }});",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1",
+      "name": "A cada 1 hora (tabela)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2",
+      "name": "Buscar situação do dia",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        250,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.placa, f.romaneio,\n       string_agg(DISTINCT p.carregamento::text, ', ') AS carregamentos,\n       CASE\n         WHEN f.status_liberacao = 'saiu_do_mha' THEN 'Saiu do MHA (fazer manual)'\n         WHEN f.status_portaria = 'feito' THEN 'Concluído'\n         WHEN bool_or(p.precisa_manual) THEN 'FATURAR MANUALMENTE'\n         WHEN f.status_liberacao = 'pendente' THEN 'Aguardando liberação no MHA'\n         WHEN f.faturamento_iniciado_em IS NULL THEN 'Na fila do FLEX'\n         WHEN f.faturamento_iniciado_em < now() - interval '30 minutes' THEN 'ATRASADO'\n         ELSE 'Em andamento'\n       END AS situacao,\n       to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,\n       to_char((f.atualizado_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS ultima_atualizacao\nFROM fila_romaneios f\nLEFT JOIN leitura_erp p ON p.fila_id = f.id\nWHERE f.criado_em >= date_trunc('day', now())\nGROUP BY f.id\nORDER BY f.criado_em;",
+        "options": {}
+      }
+    },
+    {
+      "id": "c3",
+      "name": "Montar tabela",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst th = 'border:1px solid #999;padding:6px 10px;background:#f2f2f2;text-align:left';\nconst td = 'border:1px solid #999;padding:6px 10px';\nconst linhas = $input.all().map(i => i.json);\nconst ruim = s => s === 'FATURAR MANUALMENTE' || s === 'ATRASADO' || s.startsWith('Saiu do MHA');\nconst cor = s => s === 'Concluído' ? '#d4edda' : ruim(s) ? '#f8d7da' : '#fff3cd';\nconst corpo = linhas.map(l => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(l.carregamentos)}</td><td style=\"${td};background:${cor(l.situacao)}\"><b>${esc(l.situacao)}</b></td><td style=\"${td}\">${esc(l.inicio_flex)}</td><td style=\"${td}\">${esc(l.ultima_atualizacao)}</td></tr>`).join('');\nconst ok = linhas.filter(l => l.situacao === 'Concluído').length;\nconst problemas = linhas.filter(l => ruim(l.situacao)).length;\nconst agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\nconst html = `<p><b>Acompanhamento do faturamento</b> - ${agora}</p>\n<p>${linhas.length} romaneio(s) hoje: ✅ ${ok} concluído(s) &nbsp; ❌ ${problemas} com problema &nbsp; 🔄 ${linhas.length - ok - problemas} em andamento/na fila</p>\n<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\">\n<tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Carregamentos</th><th style=\"${th}\">Situação</th><th style=\"${th}\">Início no FLEX</th><th style=\"${th}\">Última atualização</th></tr>${corpo}</table>`;\nreturn [{ json: { html, assunto: `Acompanhamento do faturamento - ${agora}` } }];"
+      }
+    },
+    {
+      "id": "c4",
+      "name": "Enviar tabela por e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        750,
+        600
+      ],
+      "parameters": {
+        "fromEmail": "SEU_EMAIL@empresa.com.br",
+        "toEmail": "faturamento@empresa.com.br",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "A cada 2 min (manual)": {
+      "main": [
+        [
+          {
+            "node": "Buscar carregamentos manuais",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar carregamentos manuais": {
+      "main": [
+        [
+          {
+            "node": "Montar e-mail (manual)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar e-mail (manual)": {
+      "main": [
+        [
+          {
+            "node": "Enviar e-mail (manual)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar e-mail (manual)": {
+      "main": [
+        [
+          {
+            "node": "Marcar como avisado (manual)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 2 min (atraso)": {
+      "main": [
+        [
+          {
+            "node": "Buscar romaneios atrasados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar romaneios atrasados": {
+      "main": [
+        [
+          {
+            "node": "Montar e-mail (atraso)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar e-mail (atraso)": {
+      "main": [
+        [
+          {
+            "node": "Enviar e-mail (atraso)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar e-mail (atraso)": {
+      "main": [
+        [
+          {
+            "node": "Marcar como avisado (atraso)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 hora (tabela)": {
+      "main": [
+        [
+          {
+            "node": "Buscar situação do dia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar situação do dia": {
+      "main": [
+        [
+          {
+            "node": "Montar tabela",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar tabela": {
+      "main": [
+        [
+          {
+            "node": "Enviar tabela por e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

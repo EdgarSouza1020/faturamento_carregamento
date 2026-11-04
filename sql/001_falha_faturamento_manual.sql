@@ -55,7 +55,7 @@ ALTER TABLE fila_romaneios
 -- tabela HTML (no n8n, um no Code percorre as linhas e monta o <table>).
 --
 -- SELECT f.placa, f.romaneio,
---        string_agg(DISTINCT p.carregamento, ', ') AS carregamentos,
+--        string_agg(DISTINCT p.carregamento::text, ', ') AS carregamentos,
 --        CASE
 --          WHEN f.status_liberacao = 'saiu_do_mha'      THEN 'Saiu do MHA (fazer manual)'
 --          WHEN f.status_portaria = 'feito'             THEN 'Concluido'
@@ -66,7 +66,7 @@ ALTER TABLE fila_romaneios
 --          ELSE 'Em andamento'
 --        END AS situacao,
 --        to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,
---        to_char(f.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS ultima_atualizacao
+--        to_char((f.atualizado_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS ultima_atualizacao
 -- FROM fila_romaneios f
 -- LEFT JOIN leitura_erp p ON p.fila_id = f.id
 -- WHERE f.criado_em >= date_trunc('day', now())
