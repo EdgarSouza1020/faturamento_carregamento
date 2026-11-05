@@ -9,6 +9,14 @@ ALTER TABLE fila_romaneios
     ADD COLUMN IF NOT EXISTS faturamento_iniciado_em timestamptz,
     ADD COLUMN IF NOT EXISTS notificado_atraso boolean NOT NULL DEFAULT false;
 
+-- Aviso "novo carregamento iniciado" (e-mail de acompanhamento a cada inicio).
+-- DEFAULT true nas linhas que ja existem, pra nao disparar e-mail dos antigos;
+-- depois troca o default pra false (linhas novas nascem pendentes de aviso).
+ALTER TABLE fila_romaneios
+    ADD COLUMN IF NOT EXISTS notificado_inicio boolean NOT NULL DEFAULT true;
+ALTER TABLE fila_romaneios
+    ALTER COLUMN notificado_inicio SET DEFAULT false;
+
 
 -- =========================================================================
 -- CONSULTAS DO n8n (nao rodar aqui - copiar pros nos Postgres do n8n)

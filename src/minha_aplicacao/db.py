@@ -195,8 +195,20 @@ def buscar_romaneios_prontos_para_arquivo_final():
           AND status_vale_pallet = 'feito'
           AND status_listagem = 'feito'
           AND status_arquivo_final = 'pendente'
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
+          )
         """,
         retornar=True,
+    )
+
+
+def marcar_romaneio_precisa_manual(fila_id):
+    """Marca TODOS os pedidos do romaneio como 'precisa manual' (o n8n avisa o
+    faturamento) - usado quando faltou um documento e nao conseguimos gerar."""
+    _executar(
+        "UPDATE leitura_erp SET precisa_manual = true WHERE fila_id = %s",
+        (fila_id,),
     )
 
 

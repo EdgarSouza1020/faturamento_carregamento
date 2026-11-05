@@ -60,6 +60,12 @@ from pdf_utils import montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
 
+# Quantas vezes o MHA refaz romaneio.pdf / vale_pallet.pdf quando o arquivo
+# some da pasta antes de montar o arquivo final (contador em memoria, por
+# romaneio - zera se o worker_mha reiniciar).
+MAX_REFAZER_DOCS_MHA = 3
+_refeitos_docs: dict[int, int] = {}
+
 
 def _pasta_local(info) -> Path:
     """Converte o `pasta_destino` relativo (do banco) no caminho absoluto
@@ -182,6 +188,7 @@ def _imprimir_com_tentativas(app, carregamento, pasta, quantidade_esperada):
             automacao_flex.imprimir_carregamento(
                 app, carregamento, pasta, quantidade_esperada,
                 espera_precaucao=110 if tentativa == 1 else 10,
+                enter_extra=tentativa > 1,
             )
             return app, True
         except Exception as erro:
@@ -281,6 +288,37 @@ def etapa_montar_arquivo_final():
         # Uma listagem por loja (ver etapa_listagem) - junta todas as que
         # ja foram geradas pra esse romaneio.
         listagens_pdf = sorted(pasta.glob("listagem_*.pdf"))
+
+        # Documentos do MHA que estao marcados como 'feito' mas NAO estao na
+        # pasta (ex: o romaneio.pdf nao foi salvo): volta o status pra
+        # 'pendente' pro MHA gerar de novo. Depois de algumas tentativas sem
+        # sucesso, vira erro (faturamento avisado por e-mail).
+        faltando = [
+            (arquivo, coluna)
+            for arquivo, coluna in (
+                ("romaneio.pdf", "status_romaneio_doc"),
+                ("vale_pallet.pdf", "status_vale_pallet"),
+            )
+            if not (pasta / arquivo).exists()
+        ]
+        if faltando:
+            tentativas = _refeitos_docs.get(info["id"], 0) + 1
+            _refeitos_docs[info["id"]] = tentativas
+            nomes = ", ".join(a for a, _ in faltando)
+            if tentativas > MAX_REFAZER_DOCS_MHA:
+                db.marcar_romaneio_precisa_manual(info["id"])
+                print(
+                    f"[pdf] ERRO: {nomes} do romaneio {info['romaneio']} continua faltando apos "
+                    f"{MAX_REFAZER_DOCS_MHA} tentativas - marcado pra faturar MANUALMENTE"
+                )
+            else:
+                for _, coluna in faltando:
+                    db.marcar_status(info["id"], coluna, "pendente")
+                print(
+                    f"[pdf] Faltou {nomes} do romaneio {info['romaneio']} - vou gerar de novo "
+                    f"({tentativas}/{MAX_REFAZER_DOCS_MHA})"
+                )
+            continue
 
         arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
         arquivos_e_copias += [

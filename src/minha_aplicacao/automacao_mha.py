@@ -283,6 +283,15 @@ def _abrir_relatorio_e_exportar(driver: WebDriver, clicar, destino: Path) -> Pat
         driver.switch_to.window(janela_original)
 
 
+def _conferir_arquivo_salvo(caminho: Path) -> None:
+    """Garante que o PDF realmente esta na pasta (existe e nao esta vazio).
+    Sem isso, o romaneio era marcado como 'feito' mesmo quando o arquivo nao
+    chegou na pasta, e o arquivo final nunca era montado."""
+    caminho = Path(caminho)
+    if not caminho.exists() or caminho.stat().st_size == 0:
+        raise FileNotFoundError(f"PDF nao foi salvo na pasta: {caminho}")
+
+
 def gerar_pdf_romaneio(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
     """Gera o 'Romaneio de Acompanhamento de Carga' e salva romaneio.pdf."""
     destino = Path(pasta_destino) / "romaneio.pdf"
@@ -292,11 +301,13 @@ def gerar_pdf_romaneio(driver: WebDriver, romaneio: str, pasta_destino) -> Path:
         for caixa in driver.find_elements(By.CSS_SELECTOR, "#GridView1 input[id$=chkbxItem]"):
             if not caixa.is_selected():
                 caixa.click()
-        return _abrir_relatorio_e_exportar(
+        salvo = _abrir_relatorio_e_exportar(
             driver,
             lambda: driver.find_element(By.ID, "btnGerarRelatorio").click(),
             destino,
         )
+        _conferir_arquivo_salvo(salvo)
+        return salvo
     except Exception:
         capturar_evidencia_erro(driver, "falha_gerar_romaneio")
         raise
@@ -334,9 +345,11 @@ def gerar_pdf_vale_pallet(driver: WebDriver, romaneio: str, pasta_destino) -> Pa
         if not _linhas_do_vale_pallet(driver):
             return None
 
-        return _abrir_relatorio_e_exportar(
+        salvo = _abrir_relatorio_e_exportar(
             driver, lambda: _linhas_do_vale_pallet(driver)[0].click(), destino
         )
+        _conferir_arquivo_salvo(salvo)
+        return salvo
     except Exception:
         capturar_evidencia_erro(driver, "falha_gerar_vale_pallet")
         raise

@@ -228,6 +228,115 @@
         "html": "={{ $json.html }}",
         "options": {}
       }
+    },
+    {
+      "id": "ini1",
+      "name": "A cada 1 min (novo carregamento)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        800
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ini2",
+      "name": "Buscar carregamentos iniciados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        250,
+        800
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "SELECT id FROM fila_romaneios\nWHERE faturamento_iniciado_em IS NOT NULL AND NOT notificado_inicio\nORDER BY faturamento_iniciado_em;"
+      }
+    },
+    {
+      "id": "ini3",
+      "name": "Agrupar iniciados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const ids = $input.all().map(i => i.json.id);\nreturn [{ json: { ids } }];"
+      }
+    },
+    {
+      "id": "ini4",
+      "name": "Buscar situação do dia (início)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        750,
+        800
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.placa, f.romaneio,\n       string_agg(DISTINCT p.carregamento::text, ', ') AS carregamentos,\n       CASE\n         WHEN f.status_liberacao = 'saiu_do_mha' THEN 'Saiu do MHA (fazer manual)'\n         WHEN f.status_portaria = 'feito' THEN 'Concluído'\n         WHEN bool_or(p.precisa_manual) THEN 'FATURAR MANUALMENTE'\n         WHEN f.status_liberacao = 'pendente' THEN 'Aguardando liberação no MHA'\n         WHEN f.faturamento_iniciado_em IS NULL THEN 'Na fila do FLEX'\n         WHEN f.faturamento_iniciado_em < now() - interval '30 minutes' THEN 'ATRASADO'\n         ELSE 'Em andamento'\n       END AS situacao,\n       to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,\n       to_char((f.atualizado_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS ultima_atualizacao\nFROM fila_romaneios f\nLEFT JOIN leitura_erp p ON p.fila_id = f.id\nWHERE f.criado_em >= date_trunc('day', now())\nGROUP BY f.id\nORDER BY f.criado_em;",
+        "options": {}
+      }
+    },
+    {
+      "id": "ini5",
+      "name": "Montar tabela (início)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst th = 'border:1px solid #999;padding:6px 10px;background:#f2f2f2;text-align:left';\nconst td = 'border:1px solid #999;padding:6px 10px';\nconst linhas = $input.all().map(i => i.json);\nconst ruim = s => s === 'FATURAR MANUALMENTE' || s === 'ATRASADO' || s.startsWith('Saiu do MHA');\nconst cor = s => s === 'Concluído' ? '#d4edda' : ruim(s) ? '#f8d7da' : '#fff3cd';\nconst corpo = linhas.map(l => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(l.carregamentos)}</td><td style=\"${td};background:${cor(l.situacao)}\"><b>${esc(l.situacao)}</b></td><td style=\"${td}\">${esc(l.inicio_flex)}</td><td style=\"${td}\">${esc(l.ultima_atualizacao)}</td></tr>`).join('');\nconst ok = linhas.filter(l => l.situacao === 'Concluído').length;\nconst problemas = linhas.filter(l => ruim(l.situacao)).length;\nconst agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\nconst html = `<p><b>🚚 Novo carregamento iniciado no FLEX</b> - acompanhamento do faturamento - ${agora}</p>\n<p>${linhas.length} romaneio(s) hoje: ✅ ${ok} concluído(s) &nbsp; ❌ ${problemas} com problema &nbsp; 🔄 ${linhas.length - ok - problemas} em andamento/na fila</p>\n<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\">\n<tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Carregamentos</th><th style=\"${th}\">Situação</th><th style=\"${th}\">Início no FLEX</th><th style=\"${th}\">Última atualização</th></tr>${corpo}</table>`;\nconst banner = `<div style=\"background:#e8f0fe;border-left:4px solid #1a73e8;padding:10px 14px;margin-bottom:14px;font-family:Arial,sans-serif;font-size:13px\"><b>🤖 Automação do faturamento de carregamentos</b><br>Este e-mail faz parte do desenvolvimento da automação do faturamento e está em fase de acompanhamento.</div>`;\nconst rodape = `<p style=\"margin-top:20px;font-family:Arial,sans-serif;font-size:11px;color:#999\">Esse e-mail foi gerado de maneira automática pela IA GTOP.</p>`;\nconst htmlFinal = banner + html + rodape;\nreturn [{ json: { html: htmlFinal, assunto: `Novo carregamento iniciado - ${agora}` } }];"
+      }
+    },
+    {
+      "id": "ini6",
+      "name": "Enviar tabela (início)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1250,
+        800
+      ],
+      "parameters": {
+        "fromEmail": "SEU_EMAIL@empresa.com.br",
+        "toEmail": "faturamento@empresa.com.br",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ini7",
+      "name": "Marcar iniciados como avisados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1500,
+        800
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "=UPDATE fila_romaneios SET notificado_inicio = true WHERE id IN ({{ $('Agrupar iniciados').first().json.ids.join(',') }});"
+      }
     }
   ],
   "connections": {
@@ -346,6 +455,72 @@
         [
           {
             "node": "Enviar tabela por e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 min (novo carregamento)": {
+      "main": [
+        [
+          {
+            "node": "Buscar carregamentos iniciados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar carregamentos iniciados": {
+      "main": [
+        [
+          {
+            "node": "Agrupar iniciados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agrupar iniciados": {
+      "main": [
+        [
+          {
+            "node": "Buscar situação do dia (início)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar situação do dia (início)": {
+      "main": [
+        [
+          {
+            "node": "Montar tabela (início)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar tabela (início)": {
+      "main": [
+        [
+          {
+            "node": "Enviar tabela (início)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar tabela (início)": {
+      "main": [
+        [
+          {
+            "node": "Marcar iniciados como avisados",
             "type": "main",
             "index": 0
           }

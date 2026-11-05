@@ -581,7 +581,7 @@ def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> No
 
 def imprimir_carregamento(
     app, carregamento, pasta_destino=None, quantidade_esperada=None, modo_descoberta=False,
-    espera_precaucao=110,
+    espera_precaucao=110, enter_extra=False,
 ) -> list[Path]:
     """So IMPRIME/salva as notas em PDF - pressupoe que o Gravar desse
     carregamento ja aconteceu antes (ver gravar_carregamento). Funciona
@@ -590,7 +590,7 @@ def imprimir_carregamento(
     with TravaAutomacaoDesktop():
         return _imprimir_documentos(
             app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta,
-            espera_precaucao,
+            espera_precaucao, enter_extra,
         )
 
 
@@ -624,7 +624,7 @@ def _gravar_e_gerar_documentos(app) -> None:
 
 def _imprimir_documentos(
     app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False,
-    espera_precaucao=110,
+    espera_precaucao=110, enter_extra=False,
 ) -> list[Path]:
     """Na tela inicial: Ctrl+I (Impressao de Documento), imprime o carregamento
     e salva cada nota em PDF em `pasta_destino`.
@@ -658,6 +658,11 @@ def _imprimir_documentos(
     print("Aperta Enter no aviso final")
     send_keys("{ENTER}")
     _esperar(2)
+    if enter_extra:
+        # Nas repeticoes (2a e 3a tentativa) o Flex precisa de mais 1 Enter aqui.
+        print("Enter extra no final (repeticao da impressao)")
+        send_keys("{ENTER}")
+        _esperar(2)
 
 
     # # VÁRIOS ESC's para "CONTORNAR" o problema do ERRO DE IMPRESSAO DO FLEX
