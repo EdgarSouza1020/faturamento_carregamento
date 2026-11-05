@@ -66,6 +66,11 @@ CONFIRMAR_SAIDA_PORTARIA = os.environ.get("CONFIRMAR_SAIDA_PORTARIA", "true").st
 # por e-mail, via n8n, e o worker segue pro proximo da fila).
 MAX_TENTATIVAS_FATURAMENTO = int(os.environ.get("MAX_TENTATIVAS_FATURAMENTO", "2"))
 
+# Tentativas SO da impressao (CTRL+I + salvar as notas em PDF) de um
+# carregamento que ja foi gravado. Cada tentativa que falha reabre o Flex e
+# refaz so a impressao (nunca o Gravar). Esgotadas, vai pra faturamento manual.
+MAX_TENTATIVAS_IMPRESSAO = int(os.environ.get("MAX_TENTATIVAS_IMPRESSAO", "3"))
+
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"

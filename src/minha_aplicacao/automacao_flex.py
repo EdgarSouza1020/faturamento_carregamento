@@ -24,8 +24,8 @@ PASTA_CHECKPOINTS = Path(__file__).resolve().parent / "checkpoints"
 
 # Janela "Salvar como" que o FLEX abre para cada nota impressa em PDF.
 TITULO_JANELA_SALVAR_PDF = r"Salvar Saída de Impressão como"
-ESPERA_PRIMEIRA_NOTA_SEGUNDOS = 180
-ESPERA_PROXIMA_NOTA_SEGUNDOS = 60
+ESPERA_PRIMEIRA_NOTA_SEGUNDOS = 30  # se a 1a janela nao aparecer em 30s, a impressao falhou (ver orquestrador)
+ESPERA_PROXIMA_NOTA_SEGUNDOS = 45
 
 
 def _esperar(segundos: float) -> None:
@@ -514,7 +514,8 @@ def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> No
 
 
 def imprimir_carregamento(
-    app, carregamento, pasta_destino=None, quantidade_esperada=None, modo_descoberta=False
+    app, carregamento, pasta_destino=None, quantidade_esperada=None, modo_descoberta=False,
+    espera_precaucao=110,
 ) -> list[Path]:
     """So IMPRIME/salva as notas em PDF - pressupoe que o Gravar desse
     carregamento ja aconteceu antes (ver gravar_carregamento). Funciona
@@ -522,7 +523,8 @@ def imprimir_carregamento(
     ideia de sempre usada por testar_impressao.py)."""
     with TravaAutomacaoDesktop():
         return _imprimir_documentos(
-            app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta
+            app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada, modo_descoberta,
+            espera_precaucao,
         )
 
 
@@ -534,7 +536,7 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar_com_contagem(150, "Esperando aparecer a confirmacao de geracao")
     print("Confirma Geracao? (SIM)")
     send_keys("{ENTER}")
-    _esperar_com_contagem(240, "Esperando concluir a geracao dos documentos")
+    _esperar_com_contagem(220, "Esperando concluir a geracao dos documentos")
     print("Aperta Enter no pop-up (Documentos Gerados!)")
     send_keys("{ENTER}")
     _esperar_com_contagem(5, "Aguarda 5s de precuação")
@@ -551,10 +553,15 @@ def _gravar_e_gerar_documentos(app) -> None:
 
 
 def _imprimir_documentos(
-    app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False
+    app, carregamento, pasta_destino: Path, quantidade_esperada=None, modo_descoberta=False,
+    espera_precaucao=110,
 ) -> list[Path]:
     """Na tela inicial: Ctrl+I (Impressao de Documento), imprime o carregamento
-    e salva cada nota em PDF em `pasta_destino`."""
+    e salva cada nota em PDF em `pasta_destino`.
+
+    `espera_precaucao`: segundos de espera depois de confirmar as lojas. Na
+    1a tentativa o Flex precisa de bastante tempo (110s); nas repeticoes
+    (ver orquestrador._imprimir_com_tentativas) bastam 10s."""
     _esperar_com_contagem(8, "Aguardando a tela inicial")
     print("Acessando CTRL+I (Impressao de Documento)")
     send_keys("^i")
@@ -568,11 +575,11 @@ def _imprimir_documentos(
     send_keys(str(carregamento))
     _esperar_com_contagem(4, "Aguardando")
     send_keys("{ENTER}")
-    print("Aguarda 10s de precaução")
-    _esperar(10)
+    print("Aguarda 7s de precaução")
+    _esperar(7)
     print("Enter pra confirmar todas as lojas")
     send_keys("{ENTER}")
-    _esperar_com_contagem(110, "Espera de precaução")
+    _esperar_com_contagem(espera_precaucao, "Espera de precaução")
     print("Clica em NÃO no aviso pra reenviar e-mail")
     send_keys("{RIGHT}")
     _esperar(2)
@@ -581,46 +588,46 @@ def _imprimir_documentos(
     print("Aperta Enter no aviso final")
     send_keys("{ENTER}")
     _esperar(2)
-    
-    
-    # VÁRIOS ESC's para "CONTORNAR" o problema do ERRO DE IMPRESSAO DO FLEX
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
-    send_keys("{ESC}")
-    _esperar(1)
+
+
+    # # VÁRIOS ESC's para "CONTORNAR" o problema do ERRO DE IMPRESSAO DO FLEX
+    # send_keys("{ESC}")
+    # _esperar(1)
+    # send_keys("{ESC}")
+    # _esperar(1)
+    # send_keys("{ESC}")
+    # _esperar(1)
+    # send_keys("{ESC}")
+    # _esperar(1)
    
     
         
-    # REPETINDO TODO O FLUXO DEPOIS DE CONTORNAR O ERRO
-    print("Acessando CTRL+I (Impressao de Documento)")
-    send_keys("^i")
-    _esperar(2)
-    print("Navega ate o campo carregamento")
-    send_keys("{DOWN}")
-    _esperar(1)
-    send_keys("{DOWN}")
-    _esperar(1)
-    print(f"Preenche o carregamento: {carregamento}")
-    send_keys(str(carregamento))
-    _esperar_com_contagem(4, "Aguardando")
-    send_keys("{ENTER}")
-    print("Aguarda 10s de precaução")
-    _esperar(10)
-    print("Enter pra confirmar todas as lojas")
-    send_keys("{ENTER}")
-    _esperar_com_contagem(10, "Espera de precaução")
-    print("Clica em NÃO no aviso pra reenviar e-mail")
-    send_keys("{RIGHT}")
-    _esperar(2)
-    send_keys("{ENTER}")
-    _esperar(2)
-    print("Aperta Enter no aviso final")
-    send_keys("{ENTER}")
-    _esperar(2)
+    # # REPETINDO TODO O FLUXO DEPOIS DE CONTORNAR O ERRO
+    # print("Acessando CTRL+I (Impressao de Documento)")
+    # send_keys("^i")
+    # _esperar(2)
+    # print("Navega ate o campo carregamento")
+    # send_keys("{DOWN}")
+    # _esperar(1)
+    # send_keys("{DOWN}")
+    # _esperar(1)
+    # print(f"Preenche o carregamento: {carregamento}")
+    # send_keys(str(carregamento))
+    # _esperar_com_contagem(4, "Aguardando")
+    # send_keys("{ENTER}")
+    # print("Aguarda 10s de precaução")
+    # _esperar(10)
+    # print("Enter pra confirmar todas as lojas")
+    # send_keys("{ENTER}")
+    # _esperar_com_contagem(10, "Espera de precaução")
+    # print("Clica em NÃO no aviso pra reenviar e-mail")
+    # send_keys("{RIGHT}")
+    # _esperar(2)
+    # send_keys("{ENTER}")
+    # _esperar(2)
+    # print("Aperta Enter no aviso final")
+    # send_keys("{ENTER}")
+    # _esperar(2)
     
         
     return _salvar_notas_em_pdf(app, carregamento, pasta_destino, quantidade_esperada, modo_descoberta)

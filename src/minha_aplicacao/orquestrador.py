@@ -166,6 +166,34 @@ def etapa_gerar_documentos_mha(driver):
             _tratar_falha_mha(info, erro, driver)
 
 
+def _imprimir_com_tentativas(app, carregamento, pasta, quantidade_esperada):
+    """Tenta a impressao (CTRL+I + salvar os PDFs) ate MAX_TENTATIVAS_IMPRESSAO
+    vezes. Cada falha (ex: a janela de salvar nao apareceu) reabre o Flex do
+    zero e refaz SO a impressao - nunca o Gravar.
+
+    Retorna (app, impresso): `app` pode ser um objeto novo (Flex reaberto);
+    `impresso` e False se todas as tentativas falharam."""
+    import automacao_flex  # ver comentario la em cima dos imports do arquivo
+
+    for tentativa in range(1, config.MAX_TENTATIVAS_IMPRESSAO + 1):
+        try:
+            # 1a tentativa espera 110s depois de confirmar as lojas; as
+            # repeticoes (Flex ja reaberto e "aquecido") esperam so 10s.
+            automacao_flex.imprimir_carregamento(
+                app, carregamento, pasta, quantidade_esperada,
+                espera_precaucao=110 if tentativa == 1 else 10,
+            )
+            return app, True
+        except Exception as erro:
+            print(
+                f"[flex] Impressao do carregamento {carregamento} falhou "
+                f"({tentativa}/{config.MAX_TENTATIVAS_IMPRESSAO}): {erro!r}"
+            )
+            # Reabre mesmo na ultima tentativa, pra deixar o Flex limpo pro proximo da fila.
+            app = automacao_flex.reabrir_flex(app)
+    return app, False
+
+
 def etapa_faturar(app):
     """Retorna o `app` do Flex a usar daqui pra frente - normalmente o
     mesmo que foi passado, mas pode ser um NOVO objeto se algum carregamento
@@ -193,9 +221,19 @@ def etapa_faturar(app):
                 if not db.carregamento_esta_gravado(carregamento):
                     automacao_flex.gravar_carregamento(app, loja, carregamento, len(pedidos_do_carregamento))
                     db.marcar_carregamento_gravado(carregamento)
-                automacao_flex.imprimir_carregamento(
+                app, impresso = _imprimir_com_tentativas(
                     app, carregamento, _pasta_local(info), len(pedidos_do_carregamento)
                 )
+                if not impresso:
+                    # A nota JA foi gerada no Flex (o Gravar deu certo) - so a
+                    # impressao nao saiu. Nao adianta repetir mais: o
+                    # faturamento imprime na mao.
+                    db.marcar_carregamento_precisa_manual(carregamento)
+                    print(
+                        f"[flex] Carregamento {carregamento}: impressao falhou "
+                        f"{config.MAX_TENTATIVAS_IMPRESSAO}x - marcado pra faturar MANUALMENTE, seguindo pro proximo"
+                    )
+                    continue
                 db.marcar_pedidos_do_carregamento_faturados(carregamento)
                 print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
             except Exception as erro:
