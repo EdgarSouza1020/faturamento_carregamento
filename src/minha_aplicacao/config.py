@@ -71,6 +71,19 @@ MAX_TENTATIVAS_FATURAMENTO = int(os.environ.get("MAX_TENTATIVAS_FATURAMENTO", "2
 # refaz so a impressao (nunca o Gravar). Esgotadas, vai pra faturamento manual.
 MAX_TENTATIVAS_IMPRESSAO = int(os.environ.get("MAX_TENTATIVAS_IMPRESSAO", "3"))
 
+# Como o Gravar espera o Flex "processar" (ver automacao_flex._esperar_aviso):
+#   "off"     - so o tempo fixo (comportamento antigo)
+#   "observar"- espera o tempo fixo, mas registra no log a % de mudanca da
+#               tela a cada verificacao e quando o aviso teria sido detectado
+#               (serve pra calibrar o limiar antes de ligar de verdade)
+#   "ligado"  - segue assim que a mudanca na tela passar do limiar
+ESPERA_POR_IMAGEM = os.environ.get("ESPERA_POR_IMAGEM", "ligado").strip().lower()
+
+# % minima de pixels da tela que precisam ter mudado (em relacao ao print
+# tirado logo depois do Gravar) pra considerar que um aviso apareceu. A bolinha
+# girando e uma mudanca minuscula; uma janela de aviso e bem maior.
+LIMIAR_MUDANCA_TELA_PERCENT = float(os.environ.get("LIMIAR_MUDANCA_TELA_PERCENT", "1.0"))
+
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"

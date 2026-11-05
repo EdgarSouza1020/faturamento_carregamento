@@ -318,6 +318,72 @@ def _fotos_iguais(a, b) -> bool:
     return ImageChops.difference(a, b).getbbox() is None
 
 
+def _percentual_de_mudanca(a, b) -> float:
+    """% de pixels que mudaram de forma visivel entre duas fotos da tela.
+
+    A bolinha girando e uma mudanca minuscula (fracao de 1%); uma janela de
+    aviso e bem maior. Fotos de tamanhos diferentes (outra janela passou a
+    ser a do topo) contam como 100%."""
+    if a.size != b.size:
+        return 100.0
+    diferenca = ImageChops.difference(a, b).convert("L")
+    # Ignora ruido leve (antialiasing, etc): so conta pixel que mudou bastante.
+    mudados = diferenca.point(lambda p: 255 if p > 40 else 0).histogram()[255]
+    return 100.0 * mudados / (a.size[0] * a.size[1])
+
+
+def _foto_ou_none(app):
+    try:
+        return _foto_da_tela(app)
+    except Exception as erro:
+        print(f"[tela] Nao consegui tirar o print: {erro!r}")
+        return None
+
+
+def _esperar_aviso(app, foto_inicial, teto: float, motivo: str, minimo: float = 60, intervalo: float = 30) -> None:
+    """Espera o Flex terminar de processar e mostrar um aviso.
+
+    Em vez de esperar o tempo fixo `teto` sempre: espera `minimo` segundos e,
+    depois, a cada `intervalo` segundos compara a tela com `foto_inicial`
+    (tirada logo depois da acao que disparou o processamento). Mudanca
+    pequena (a bolinha girando) = continua esperando; mudanca grande (um aviso
+    apareceu) = segue. Veja config.ESPERA_POR_IMAGEM pros modos "off",
+    "observar" e "ligado".
+
+    Se estourar o `teto` sem detectar nada, SEGUE do mesmo jeito (com aviso
+    no log) - nunca lanca erro: o Gravar pode ter dado certo, e tratar isso
+    como falha faria a nota ser gerada 2x numa nova tentativa."""
+    modo = config.ESPERA_POR_IMAGEM
+    if modo not in ("observar", "ligado") or foto_inicial is None:
+        _esperar_com_contagem(teto, motivo)
+        return
+
+    inicio = time.monotonic()
+    teto_real = teto * config.FATOR_ESPERA
+    detectado_em = None
+    _esperar_com_contagem(minimo, motivo)
+    while True:
+        decorrido = time.monotonic() - inicio
+        foto = _foto_ou_none(app)
+        if foto is not None:
+            percentual = _percentual_de_mudanca(foto_inicial, foto)
+            print(
+                f"[tela] {motivo}: {int(decorrido)}s, mudanca na tela: {percentual:.2f}% "
+                f"(limiar {config.LIMIAR_MUDANCA_TELA_PERCENT}%)"
+            )
+            if detectado_em is None and percentual >= config.LIMIAR_MUDANCA_TELA_PERCENT:
+                detectado_em = int(decorrido)
+                print(f"[tela] {motivo}: aviso detectado aos {detectado_em}s")
+                if modo == "ligado":
+                    return
+        restante = teto_real - (time.monotonic() - inicio)
+        if restante <= 0:
+            if modo == "ligado":
+                print(f"[AVISO] {motivo}: nao detectei o aviso em {int(teto_real)}s - seguindo assim mesmo")
+            return
+        _esperar_com_contagem(min(intervalo * config.FATOR_ESPERA, restante) / config.FATOR_ESPERA, motivo)
+
+
 def _mover_cursor(app, tecla: str) -> bool:
     """Aperta `tecla` ({DOWN} ou {UP}) e devolve True se o cursor andou.
 
@@ -533,10 +599,14 @@ def _gravar_e_gerar_documentos(app) -> None:
     _esperar(5)
     print("Clica em Gravar")
     send_keys("%+g")
-    _esperar_com_contagem(150, "Esperando aparecer a confirmacao de geracao")
+    _esperar(2)
+    foto_base = _foto_ou_none(app)
+    _esperar_aviso(app, foto_base, 150, "Esperando aparecer a confirmacao de geracao")
     print("Confirma Geracao? (SIM)")
     send_keys("{ENTER}")
-    _esperar_com_contagem(220, "Esperando concluir a geracao dos documentos")
+    _esperar(3)
+    foto_base = _foto_ou_none(app)
+    _esperar_aviso(app, foto_base, 220, "Esperando concluir a geracao dos documentos")
     print("Aperta Enter no pop-up (Documentos Gerados!)")
     send_keys("{ENTER}")
     _esperar_com_contagem(5, "Aguarda 5s de precuação")
