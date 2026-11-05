@@ -13,9 +13,10 @@ Uso:
 import time
 
 import automacao_mha
-from orquestrador import executar_ciclo_mha
+from orquestrador import executar_ciclo_mha, pegar_e_zerar_falhas_do_ciclo
 
 INTERVALO_SEGUNDOS = 30
+CICLOS_COM_FALHA_PARA_RELOGIN = 3
 
 
 def main() -> None:
@@ -24,12 +25,35 @@ def main() -> None:
     automacao_mha.fazer_login(driver)
 
     print(f"Worker MHA rodando - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
+    ciclos_com_falha = 0
     try:
         while True:
             try:
                 executar_ciclo_mha(driver)
             except Exception as erro:  # nao deixa o worker morrer por 1 erro
                 print(f"[worker_mha] Erro no ciclo: {erro!r}")
+                pegar_e_zerar_falhas_do_ciclo()
+                ciclos_com_falha += 1
+            else:
+                ciclos_com_falha = ciclos_com_falha + 1 if pegar_e_zerar_falhas_do_ciclo() else 0
+
+            # Varios ciclos seguidos com falha (ex: sessao do MHA expirada, que
+            # gera pop-ups sem parar): refaz o login do zero.
+            if ciclos_com_falha >= CICLOS_COM_FALHA_PARA_RELOGIN:
+                print(f"[worker_mha] {ciclos_com_falha} ciclos seguidos com falha - refazendo o login no MHA...")
+                try:
+                    driver.quit()
+                except Exception:
+                    pass
+                try:
+                    driver = automacao_mha.criar_driver()
+                    automacao_mha.fazer_login(driver)
+                    print("[worker_mha] Login refeito.")
+                except Exception as erro:
+                    print(f"[worker_mha] Nao consegui refazer o login: {erro!r} - tento de novo no proximo ciclo")
+                    time.sleep(INTERVALO_SEGUNDOS)
+                    continue
+                ciclos_com_falha = 0
             time.sleep(INTERVALO_SEGUNDOS)
     except KeyboardInterrupt:
         print("Parando...")

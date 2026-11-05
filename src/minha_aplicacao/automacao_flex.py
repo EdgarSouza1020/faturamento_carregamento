@@ -386,7 +386,7 @@ def _esperar_aviso(app, foto_inicial, teto: float, motivo: str, minimo: float = 
                 if modo == "ligado":
                     return
         restante = teto_real - (time.monotonic() - inicio)
-        if restante <= 0:
+        if restante < 1:  # (_esperar_com_contagem trunca pra inteiro: <1s viraria loop sem espera)
             if modo == "ligado":
                 print(f"[AVISO] {motivo}: nao detectei o aviso em {int(teto_real)}s - seguindo assim mesmo")
             return

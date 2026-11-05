@@ -64,6 +64,20 @@ MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
 # some da pasta antes de montar o arquivo final (contador em memoria, por
 # romaneio - zera se o worker_mha reiniciar).
 MAX_REFAZER_DOCS_MHA = 3
+
+# Falhas seguidas (erro/pop-up do MHA) num mesmo romaneio antes de desistir.
+MAX_FALHAS_MHA = 6
+_falhas_mha: dict[int, int] = {}
+
+# Quantas falhas de MHA aconteceram no ciclo atual - o worker_mha usa isso pra
+# decidir se precisa refazer o login (ver pegar_e_zerar_falhas_do_ciclo).
+_falhas_no_ciclo = 0
+
+
+def pegar_e_zerar_falhas_do_ciclo() -> int:
+    global _falhas_no_ciclo
+    total, _falhas_no_ciclo = _falhas_no_ciclo, 0
+    return total
 _refeitos_docs: dict[int, int] = {}
 
 
@@ -114,15 +128,34 @@ def _tratar_falha_mha(info, erro, driver=None):
             f"[mha] ALERTA: romaneio {romaneio} nao esta mais na lista do MHA "
             "(caminhao ja saiu) - marcado como 'saiu_do_mha' e ignorado daqui pra frente"
         )
+        return
     elif isinstance(erro, UnexpectedAlertPresentException) and driver is not None:
         texto_alerta = _fechar_alerta_preso(driver)
-        detalhe = f" (texto do alerta: {texto_alerta!r})" if texto_alerta is not None else " (nao consegui ler o texto)"
+        if texto_alerta is None:
+            # O proprio erro do Selenium costuma trazer o texto do pop-up.
+            texto_alerta = getattr(erro, "alert_text", None) or str(erro)
         print(
-            f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio}{detalhe} "
-            "- fechei o pop-up, tenta de novo no proximo ciclo"
+            f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio} "
+            f"(texto do alerta: {texto_alerta!r}) - fechei o pop-up"
         )
     else:
-        print(f"[mha] ERRO no romaneio {romaneio}: {erro!r} - tenta de novo no proximo ciclo")
+        print(f"[mha] ERRO no romaneio {romaneio}: {erro!r}")
+
+    # Mesmo romaneio falhando ciclo apos ciclo nao pode ficar tentando pra
+    # sempre (sem ninguem saber): depois de MAX_FALHAS_MHA seguidas vira
+    # "faturar manualmente" e o faturamento e avisado por e-mail.
+    global _falhas_no_ciclo
+    _falhas_no_ciclo += 1
+    falhas = _falhas_mha.get(info["id"], 0) + 1
+    _falhas_mha[info["id"]] = falhas
+    if falhas >= MAX_FALHAS_MHA:
+        db.marcar_romaneio_precisa_manual(info["id"])
+        print(
+            f"[mha] Romaneio {romaneio}: {falhas} falhas seguidas no MHA - desisti, "
+            "marcado pra faturar MANUALMENTE"
+        )
+    else:
+        print(f"[mha] Romaneio {romaneio}: falha {falhas}/{MAX_FALHAS_MHA}, tenta de novo no proximo ciclo")
 
 
 def etapa_verificar_liberacao(driver):
@@ -158,6 +191,7 @@ def etapa_gerar_documentos_mha(driver):
             pasta = _pasta_local(info)
             automacao_mha.gerar_pdf_romaneio(driver, info["romaneio"], pasta)
             db.marcar_status(info["id"], "status_romaneio_doc")
+            _falhas_mha.pop(info["id"], None)
             print(f"[mha] Romaneio doc gerado para {info['romaneio']}")
         except Exception as erro:
             _tratar_falha_mha(info, erro, driver)
@@ -167,6 +201,7 @@ def etapa_gerar_documentos_mha(driver):
             pasta = _pasta_local(info)
             automacao_mha.gerar_pdf_vale_pallet(driver, info["romaneio"], pasta)
             db.marcar_status(info["id"], "status_vale_pallet")
+            _falhas_mha.pop(info["id"], None)
             print(f"[mha] Vale pallet gerado para {info['romaneio']}")
         except Exception as erro:
             _tratar_falha_mha(info, erro, driver)
@@ -187,7 +222,7 @@ def _imprimir_com_tentativas(app, carregamento, pasta, quantidade_esperada):
             # repeticoes (Flex ja reaberto e "aquecido") esperam so 10s.
             automacao_flex.imprimir_carregamento(
                 app, carregamento, pasta, quantidade_esperada,
-                espera_precaucao=110 if tentativa == 1 else 10,
+                espera_precaucao=110 if tentativa == 1 else 30,
                 enter_extra=tentativa > 1,
             )
             return app, True

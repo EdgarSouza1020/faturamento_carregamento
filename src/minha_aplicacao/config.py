@@ -77,7 +77,7 @@ MAX_TENTATIVAS_IMPRESSAO = int(os.environ.get("MAX_TENTATIVAS_IMPRESSAO", "3"))
 #               tela a cada verificacao e quando o aviso teria sido detectado
 #               (serve pra calibrar o limiar antes de ligar de verdade)
 #   "ligado"  - segue assim que a mudanca na tela passar do limiar
-ESPERA_POR_IMAGEM = os.environ.get("ESPERA_POR_IMAGEM", "observar").strip().lower()
+ESPERA_POR_IMAGEM = os.environ.get("ESPERA_POR_IMAGEM", "ligado").strip().lower()
 
 # % minima de pixels da tela que precisam ter mudado (em relacao ao print
 # tirado logo depois do Gravar) pra considerar que um aviso apareceu. A bolinha

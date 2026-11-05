@@ -147,6 +147,9 @@ def buscar_romaneios_liberados_pendentes(status_coluna):
         SELECT id, romaneio, placa, pasta_destino
         FROM fila_romaneios
         WHERE status_liberacao = 'liberado' AND {status_coluna} = 'pendente'
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
+          )
         ORDER BY atualizado_em
         """,
         retornar=True,
@@ -175,6 +178,9 @@ def buscar_romaneios_prontos_para_listagem():
         FROM fila_romaneios f
         WHERE f.status_liberacao = 'liberado'
           AND f.status_listagem = 'pendente'
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp m WHERE m.fila_id = f.id AND m.precisa_manual
+          )
           AND NOT EXISTS (
               SELECT 1 FROM leitura_erp p
               WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito'
