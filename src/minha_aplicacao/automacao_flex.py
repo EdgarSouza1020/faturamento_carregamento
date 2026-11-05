@@ -323,18 +323,26 @@ def _percentual_de_mudanca(a, b) -> float:
 
     A bolinha girando e uma mudanca minuscula (fracao de 1%); uma janela de
     aviso e bem maior. Fotos de tamanhos diferentes (outra janela passou a
-    ser a do topo) contam como 100%."""
+    ser a do topo) NAO sao comparaveis: devolve 0% (nao conta como aviso) -
+    antes contava como 100% e causava falso positivo logo aos 60s."""
     if a.size != b.size:
-        return 100.0
+        return 0.0
     diferenca = ImageChops.difference(a, b).convert("L")
     # Ignora ruido leve (antialiasing, etc): so conta pixel que mudou bastante.
     mudados = diferenca.point(lambda p: 255 if p > 40 else 0).histogram()[255]
     return 100.0 * mudados / (a.size[0] * a.size[1])
 
 
+def _foto_da_tela_inteira():
+    """Print da TELA TODA (nao da janela do topo): o tamanho e sempre o mesmo,
+    e qualquer aviso desenhado por cima do Flex aparece na imagem."""
+    from PIL import ImageGrab
+    return ImageGrab.grab(all_screens=False).convert("RGB")
+
+
 def _foto_ou_none(app):
     try:
-        return _foto_da_tela(app)
+        return _foto_da_tela_inteira()
     except Exception as erro:
         print(f"[tela] Nao consegui tirar o print: {erro!r}")
         return None
@@ -369,7 +377,8 @@ def _esperar_aviso(app, foto_inicial, teto: float, motivo: str, minimo: float = 
             percentual = _percentual_de_mudanca(foto_inicial, foto)
             print(
                 f"[tela] {motivo}: {int(decorrido)}s, mudanca na tela: {percentual:.2f}% "
-                f"(limiar {config.LIMIAR_MUDANCA_TELA_PERCENT}%)"
+                f"(limiar {config.LIMIAR_MUDANCA_TELA_PERCENT}%) "
+                f"[tamanho base {foto_inicial.size}, agora {foto.size}]"
             )
             if detectado_em is None and percentual >= config.LIMIAR_MUDANCA_TELA_PERCENT:
                 detectado_em = int(decorrido)
