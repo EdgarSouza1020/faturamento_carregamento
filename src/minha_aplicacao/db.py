@@ -71,6 +71,20 @@ def marcar_liberado(fila_id, placa):
     )
 
 
+def marcar_ignorado_unidade_001(fila_id, placa):
+    """Placa TOP da unidade 001: nao e o robo que fatura. O romaneio sai da
+    fila (nenhuma etapa seguinte pega ele) e o n8n so mostra a situacao no
+    e-mail de acompanhamento."""
+    _executar(
+        """
+        UPDATE fila_romaneios
+        SET status_liberacao = 'ignorado_unidade_001', placa = %s, atualizado_em = now()
+        WHERE id = %s
+        """,
+        (placa, fila_id),
+    )
+
+
 def marcar_saiu_do_mha(fila_id):
     """O caminhao ja saiu da lista do MHA (processo feito na mao): nenhuma
     etapa seguinte deve mais tentar este romaneio."""
@@ -164,14 +178,15 @@ def buscar_romaneios_prontos_para_faturar():
         FROM fila_romaneios f
         INNER JOIN leitura_erp p ON p.fila_id = f.id
         WHERE f.status_liberacao = 'liberado' AND p.status_faturamento = 'pendente'
-          AND NOT p.precisa_manual
+          AND NOT p.precisa_manual AND p.faturar
         """,
         retornar=True,
     )
 
 
 def buscar_romaneios_prontos_para_listagem():
-    """Romaneios com TODOS os pedidos ja faturados, mas listagem ainda pendente."""
+    """Romaneios com TODOS os pedidos ja faturados, mas listagem ainda pendente.
+    Pedidos de tele-vendas (faturar = false) nao contam: o robo nunca fatura eles."""
     return _executar(
         """
         SELECT f.id, f.romaneio, f.placa, f.pasta_destino
@@ -183,7 +198,7 @@ def buscar_romaneios_prontos_para_listagem():
           )
           AND NOT EXISTS (
               SELECT 1 FROM leitura_erp p
-              WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito'
+              WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito' AND p.faturar
           )
         """,
         retornar=True,
@@ -209,12 +224,14 @@ def buscar_romaneios_prontos_para_arquivo_final():
     )
 
 
-def marcar_romaneio_precisa_manual(fila_id):
+def marcar_romaneio_precisa_manual(fila_id, motivo=None):
     """Marca TODOS os pedidos do romaneio como 'precisa manual' (o n8n avisa o
-    faturamento) - usado quando faltou um documento e nao conseguimos gerar."""
+    faturamento) - usado quando faltou um documento e nao conseguimos gerar.
+
+    `motivo` aparece no e-mail: diz em que etapa parou e o que falta fazer."""
     _executar(
-        "UPDATE leitura_erp SET precisa_manual = true WHERE fila_id = %s",
-        (fila_id,),
+        "UPDATE leitura_erp SET precisa_manual = true, motivo_manual = COALESCE(%s, motivo_manual) WHERE fila_id = %s",
+        (motivo, fila_id),
     )
 
 
@@ -277,12 +294,24 @@ def buscar_pedidos_pendentes_de_faturamento(fila_id):
         """
         SELECT id, carregamento, pedido, unidade, especie, loja
         FROM leitura_erp
-        WHERE fila_id = %s AND status_faturamento = 'pendente' AND NOT precisa_manual
+        WHERE fila_id = %s AND status_faturamento = 'pendente' AND NOT precisa_manual AND faturar
         ORDER BY carregamento, pedido
         """,
         (fila_id,),
         retornar=True,
     )
+
+
+def buscar_carrinhos_tele_vendas(fila_id):
+    """Carrinhos (coluna `pedido`) das notas de tele-vendas desse romaneio: o
+    robo nao fatura (faturar = false), entao na listagem do MHA a coluna "Nota
+    Fiscal ERP" deles fica vazia - e isso e normal."""
+    linhas = _executar(
+        "SELECT pedido FROM leitura_erp WHERE fila_id = %s AND NOT faturar",
+        (fila_id,),
+        retornar=True,
+    )
+    return [linha["pedido"] for linha in linhas]
 
 
 def marcar_inicio_faturamento(fila_id):
@@ -375,7 +404,7 @@ def marcar_pedidos_do_carregamento_faturados(carregamento):
         """
         UPDATE leitura_erp
         SET status_faturamento = 'feito', atualizado_em = now()
-        WHERE carregamento = %s
+        WHERE carregamento = %s AND faturar
         """,
         (str(carregamento),),
     )
@@ -410,8 +439,8 @@ def buscar_romaneios_para_painel(data_inicio=None, data_fim=None):
             f.status_liberacao, f.status_romaneio_doc, f.status_vale_pallet,
             f.status_listagem, f.status_arquivo_final, f.status_portaria,
             f.tentativas_liberacao,
-            COUNT(p.id) AS total_pedidos,
-            COUNT(p.id) FILTER (WHERE p.status_faturamento = 'feito') AS pedidos_faturados
+            COUNT(p.id) FILTER (WHERE p.faturar) AS total_pedidos,
+            COUNT(p.id) FILTER (WHERE p.faturar AND p.status_faturamento = 'feito') AS pedidos_faturados
         FROM fila_romaneios f
         LEFT JOIN leitura_erp p ON p.fila_id = f.id
         {where}
@@ -427,7 +456,7 @@ def buscar_carregamentos_faturados_por_dia(data_inicio=None, data_fim=None):
     """Quantidade de carregamentos DISTINTOS faturados, agrupada por dia do
     faturamento (`atualizado_em` de leitura_erp) - base do grafico por
     dia/mes do painel. Mesma regra de `data_inicio`/`data_fim` que acima."""
-    condicoes = ["status_faturamento = 'feito'"]
+    condicoes = ["status_faturamento = 'feito'", "faturar"]
     params = []
     if data_inicio is not None:
         condicoes.append("atualizado_em >= %s")

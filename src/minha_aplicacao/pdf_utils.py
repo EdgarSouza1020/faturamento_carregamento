@@ -1,9 +1,51 @@
 """Junta os PDFs gerados (NF, romaneio, vale pallet, listagem) em um unico
 arquivo, pronto pra portaria imprimir com um clique so (Ctrl+P uma vez).
 """
+import re
 from pathlib import Path
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
+
+
+def listagem_com_nota_fiscal(caminho, carrinhos_sem_nf=()) -> bool:
+    """True se a listagem tem pelo menos 1 linha de volume e TODAS as linhas
+    tem algo escrito na coluna "Nota Fiscal ERP".
+
+    `carrinhos_sem_nf`: carrinhos de notas de tele-vendas, que o robo nao fatura
+    - a linha desses carrinhos PODE ficar sem nota fiscal (e a unica excecao).
+
+    Usa o texto em modo "layout" (mantem as colunas alinhadas com espacos). Os
+    valores ficam alguns caracteres deslocados em relacao ao titulo, entao cada
+    valor da linha e atribuido a coluna cujo titulo esta MAIS PERTO (os titulos
+    ficam a 15+ caracteres um do outro). Linha de volume = linha que comeca
+    colada na margem esquerda (o rodape "Pagina" vem indentado)."""
+    def _celulas(linha):  # [(posicao, texto)], separando por 2+ espacos
+        return [(m.start(), m.group()) for m in re.finditer(r"\S+(?: \S+)*", linha)]
+
+    isentos = {str(c).strip().lstrip("0") for c in carrinhos_sem_nf} - {""}
+    total_linhas = 0
+    for pagina in PdfReader(str(caminho)).pages:
+        linhas = (pagina.extract_text(extraction_mode="layout") or "").splitlines()
+        cabecalho = next((l for l in linhas if "Nota Fiscal ERP" in l and "Controle Portaria" in l), None)
+        if cabecalho is None:
+            continue
+        titulos = _celulas(cabecalho)
+        nomes = [texto for _, texto in titulos]
+        coluna_nf, coluna_carrinho = nomes.index("Nota Fiscal ERP"), nomes.index("Carrinho")
+        for linha in linhas[linhas.index(cabecalho) + 1:]:
+            if not linha or linha[0].isspace():
+                continue
+            total_linhas += 1
+            texto_por_coluna: dict[int, str] = {}
+            for posicao, texto in _celulas(linha):
+                coluna = min(range(len(titulos)), key=lambda i, p=posicao: abs(titulos[i][0] - p))
+                texto_por_coluna[coluna] = texto_por_coluna.get(coluna, "") + texto
+            if coluna_nf in texto_por_coluna:
+                continue
+            if texto_por_coluna.get(coluna_carrinho, "").strip().lstrip("0") in isentos:
+                continue  # tele-vendas: sem NF e normal
+            return False
+    return total_linhas > 0
 
 
 def montar_pdf_final(pasta_destino, arquivos_e_copias, nome_saida="IMPRIMIR.pdf"):

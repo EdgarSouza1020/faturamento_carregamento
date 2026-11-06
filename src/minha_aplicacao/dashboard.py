@@ -29,6 +29,8 @@ def _etapa_atual(row) -> str:
     aqui espelha a ordem das etapas em orquestrador.py."""
     if row["status_liberacao"] == "saiu_do_mha":
         return "⚠️ Saiu do MHA (feito na mao)"
+    if row["status_liberacao"] == "ignorado_unidade_001":
+        return "➖ Unidade 001 (nao feito pelo robo)"
     if row["status_portaria"] == "feito":
         return "✅ Concluido"
     if row["status_liberacao"] == "pendente":
@@ -45,7 +47,7 @@ def _etapa_atual(row) -> str:
 
 
 def _esta_travado(row) -> bool:
-    if row["status_liberacao"] == "saiu_do_mha" or row["status_portaria"] == "feito":
+    if row["status_liberacao"] in ("saiu_do_mha", "ignorado_unidade_001") or row["status_portaria"] == "feito":
         return False
     return datetime.now() - row["atualizado_em"] > LIMITE_TRAVADO
 
@@ -91,7 +93,8 @@ df["travado"] = df.apply(_esta_travado, axis=1)
 total_romaneios = len(df)
 concluidos = int((df["status_portaria"] == "feito").sum())
 saiu_do_mha = int((df["status_liberacao"] == "saiu_do_mha").sum())
-em_andamento = total_romaneios - concluidos - saiu_do_mha
+ignorados_001 = int((df["status_liberacao"] == "ignorado_unidade_001").sum())
+em_andamento = total_romaneios - concluidos - saiu_do_mha - ignorados_001
 travados = int(df["travado"].sum())
 carregamentos_faturados = int(df_grafico["qtd"].sum()) if not df_grafico.empty else 0
 

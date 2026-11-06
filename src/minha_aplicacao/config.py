@@ -85,6 +85,14 @@ ESPERA_POR_IMAGEM = os.environ.get("ESPERA_POR_IMAGEM", "ligado").strip().lower(
 LIMIAR_MUDANCA_TELA_PERCENT = float(os.environ.get("LIMIAR_MUDANCA_TELA_PERCENT", "1.0"))
 
 
+# Listagem do MHA as vezes sai com a coluna "Nota Fiscal ERP" VAZIA: o FLEX ainda
+# nao sincronizou a fatura com o MHA. Depois de gerar, o robo confere essa coluna
+# (pdf_utils.listagem_com_nota_fiscal); se estiver vazia, espera e gera de novo -
+# sem travar os outros romaneios. Esgotadas as tentativas, vai pra manual.
+ESPERA_ENTRE_TENTATIVAS_LISTAGEM = int(os.environ.get("ESPERA_ENTRE_TENTATIVAS_LISTAGEM", "90"))
+MAX_TENTATIVAS_LISTAGEM = int(os.environ.get("MAX_TENTATIVAS_LISTAGEM", "6"))
+
+
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"
 

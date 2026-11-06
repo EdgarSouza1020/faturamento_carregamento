@@ -193,7 +193,11 @@ class RomaneioForaDaLista(LookupError):
 def _selecionar_veiculo_do_romaneio(driver: WebDriver, romaneio: str) -> None:
     """Na tela de Romaneio de Saida, preenche o cliente e abre o romaneio."""
     abrir_tela(driver, PAGINA_ROMANEIO_SAIDA)
-    driver.find_element(By.ID, "CDPCODIGOTextBox").send_keys(CLIENTE_DEPOSITANTE, Keys.TAB)
+    # clear() antes: ao reabrir a tela o campo pode voltar ja preenchido com "1"
+    # (o navegador restaura o valor) e o send_keys viraria "11", que o MHA recusa.
+    campo = driver.find_element(By.ID, "CDPCODIGOTextBox")
+    campo.clear()
+    campo.send_keys(CLIENTE_DEPOSITANTE, Keys.TAB)
     time.sleep(2)  # a tela recarrega ao sair do campo
 
     driver.switch_to.default_content()
@@ -208,6 +212,47 @@ def _selecionar_veiculo_do_romaneio(driver: WebDriver, romaneio: str) -> None:
             )
             return
     raise RomaneioForaDaLista(f"Romaneio {romaneio} nao encontrado na lista de veiculos do MHA")
+
+
+PREFIXO_PLACA_TOP = "TOP"
+GRADE_AGENTES_ROMANEIO = "GridView1"
+UNIDADE_001 = "1"  # comparada sem zeros a esquerda ("1", "001" e "0001" sao a mesma unidade)
+
+
+def placa_comeca_com_top(placa: str | None) -> bool:
+    return bool(placa) and placa.strip().upper().startswith(PREFIXO_PLACA_TOP)
+
+
+def agentes_do_romaneio(driver: WebDriver, romaneio: str) -> list[str]:
+    """Abre o romaneio na tela de Romaneio de Saida e devolve os codigos (coluna
+    "Codigo") da tabela "Agentes do romaneio" - so le, nao marca nem clica em nada.
+
+    Levanta LookupError se a coluna "Codigo" nao existir (a tela mudou): melhor
+    parar e tentar de novo do que decidir sobre uma unidade sem ter lido ela."""
+    try:
+        _selecionar_veiculo_do_romaneio(driver, romaneio)
+        linhas = driver.find_elements(By.CSS_SELECTOR, f"#{GRADE_AGENTES_ROMANEIO} tr")
+        celulas_cabecalho = linhas[0].find_elements(By.TAG_NAME, "th") or linhas[0].find_elements(By.TAG_NAME, "td")
+        cabecalho = [_normalizar(c.text) for c in celulas_cabecalho]
+        if "codigo" not in cabecalho:
+            raise LookupError(f"Coluna 'Codigo' nao encontrada em Agentes do romaneio: {cabecalho}")
+        col_codigo = cabecalho.index("codigo")
+
+        codigos = []
+        for linha in linhas[1:]:
+            celulas = [c.text.strip() for c in linha.find_elements(By.TAG_NAME, "td")]
+            if len(celulas) > col_codigo and celulas[col_codigo]:
+                codigos.append(celulas[col_codigo])
+        return codigos
+    except RomaneioForaDaLista:
+        raise
+    except Exception:
+        capturar_evidencia_erro(driver, "falha_agentes_romaneio")
+        raise
+
+
+def romaneio_tem_unidade_001(driver: WebDriver, romaneio: str) -> bool:
+    return any(codigo.lstrip("0") == UNIDADE_001 for codigo in agentes_do_romaneio(driver, romaneio))
 
 
 def _exportar_pdf_do_visualizador(driver: WebDriver, destino: Path, tentativas: int = 3) -> Path:

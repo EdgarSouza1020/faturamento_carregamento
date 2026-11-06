@@ -42,6 +42,7 @@ lugar que faz essa conversao: relativo (do banco) + PASTA_TRABALHO (local
 de cada maquina) = caminho absoluto certo pra cada lado.
 """
 import shutil
+import time
 from datetime import date
 from pathlib import Path
 
@@ -56,7 +57,7 @@ from selenium.common.exceptions import UnexpectedAlertPresentException
 import automacao_mha
 import config
 import db
-from pdf_utils import montar_pdf_final
+from pdf_utils import listagem_com_nota_fiscal, montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
 
@@ -79,6 +80,11 @@ def pegar_e_zerar_falhas_do_ciclo() -> int:
     total, _falhas_no_ciclo = _falhas_no_ciclo, 0
     return total
 _refeitos_docs: dict[int, int] = {}
+
+# Listagem que saiu sem informacoes (contadores em memoria, por romaneio): quantas
+# vezes ja veio vazia e a partir de que hora (time.time()) pode tentar de novo.
+_listagens_vazias: dict[int, int] = {}
+_listagem_proxima_tentativa: dict[int, float] = {}
 
 
 def _pasta_local(info) -> Path:
@@ -119,8 +125,9 @@ def _fechar_alerta_preso(driver) -> str | None:
     return texto
 
 
-def _tratar_falha_mha(info, erro, driver=None):
-    """Uma falha em um romaneio nao pode derrubar os outros."""
+def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
+    """Uma falha em um romaneio nao pode derrubar os outros. `etapa` so entra
+    no motivo do e-mail, pra o faturamento saber onde o robo parou."""
     romaneio = info["romaneio"]
     if isinstance(erro, automacao_mha.RomaneioForaDaLista):
         db.marcar_saiu_do_mha(info["id"])
@@ -149,7 +156,11 @@ def _tratar_falha_mha(info, erro, driver=None):
     falhas = _falhas_mha.get(info["id"], 0) + 1
     _falhas_mha[info["id"]] = falhas
     if falhas >= MAX_FALHAS_MHA:
-        db.marcar_romaneio_precisa_manual(info["id"])
+        db.marcar_romaneio_precisa_manual(
+            info["id"],
+            f"Problema na etapa {etapa} (MHA): {falhas} falhas seguidas do robo. "
+            "Conferir no MHA o que ja foi feito e concluir manualmente.",
+        )
         print(
             f"[mha] Romaneio {romaneio}: {falhas} falhas seguidas no MHA - desisti, "
             "marcado pra faturar MANUALMENTE"
@@ -165,6 +176,13 @@ def etapa_verificar_liberacao(driver):
             placa = automacao_mha.verificar_liberacao_e_pegar_placa(driver, romaneio)
 
             if placa:
+                # Placa TOP pode ser da unidade 001 (outro processo, nao e o
+                # robo que fatura). Confere ANTES de marcar liberado: se a
+                # leitura falhar, o romaneio continua 'pendente' e tenta de novo.
+                if automacao_mha.placa_comeca_com_top(placa) and automacao_mha.romaneio_tem_unidade_001(driver, romaneio):
+                    db.marcar_ignorado_unidade_001(fila_id, placa)
+                    print(f"[liberacao] Romaneio {romaneio} (placa {placa}) e da unidade 001 - ignorado, nao e feito pelo robo")
+                    continue
                 db.marcar_liberado(fila_id, placa)
                 # Organizado por data (dia da liberacao) e depois por
                 # placa+romaneio - sem isso, vira uma unica pasta com
@@ -182,7 +200,7 @@ def etapa_verificar_liberacao(driver):
             else:
                 db.incrementar_tentativa_liberacao(fila_id)
         except Exception as erro:
-            _tratar_falha_mha(info, erro, driver)
+            _tratar_falha_mha(info, erro, driver, "LIBERACAO")
 
 
 def etapa_gerar_documentos_mha(driver):
@@ -194,7 +212,7 @@ def etapa_gerar_documentos_mha(driver):
             _falhas_mha.pop(info["id"], None)
             print(f"[mha] Romaneio doc gerado para {info['romaneio']}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro, driver)
+            _tratar_falha_mha(info, erro, driver, "ROMANEIO")
 
     for info in db.buscar_romaneios_liberados_pendentes("status_vale_pallet"):
         try:
@@ -204,7 +222,7 @@ def etapa_gerar_documentos_mha(driver):
             _falhas_mha.pop(info["id"], None)
             print(f"[mha] Vale pallet gerado para {info['romaneio']}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro, driver)
+            _tratar_falha_mha(info, erro, driver, "VALE PALLET")
 
 
 def _imprimir_com_tentativas(app, carregamento, pasta, quantidade_esperada):
@@ -297,17 +315,55 @@ def etapa_faturar(app):
 
 def etapa_listagem(driver):
     for info in db.buscar_romaneios_prontos_para_listagem():
+        fila_id, romaneio = info["id"], info["romaneio"]
+        # Espera de uma listagem que veio vazia (ver abaixo) - nao e sleep: os
+        # outros romaneios seguem andando e este so e pulado ate dar a hora.
+        if time.time() < _listagem_proxima_tentativa.get(fila_id, 0):
+            continue
         try:
             pasta = _pasta_local(info)
             # A listagem e emitida 1x por loja (nao 1x pro romaneio
             # inteiro) - gera uma pra cada loja distinta que tem pedido
             # nesse romaneio, e so marca "feito" depois de gerar todas.
-            for loja in db.buscar_lojas_do_romaneio(info["id"]):
-                automacao_mha.gerar_pdf_listagem(driver, info["romaneio"], loja, pasta)
-            db.marcar_status(info["id"], "status_listagem")
-            print(f"[mha] Listagem gerada para {info['romaneio']}")
+            vazias = []
+            # Notas de tele-vendas (o robo nao fatura) saem sem NF na listagem - e normal.
+            carrinhos_tele_vendas = db.buscar_carrinhos_tele_vendas(fila_id)
+            for loja in db.buscar_lojas_do_romaneio(fila_id):
+                arquivo = automacao_mha.gerar_pdf_listagem(driver, romaneio, loja, pasta)
+                if not listagem_com_nota_fiscal(arquivo, carrinhos_tele_vendas):
+                    vazias.append(str(loja).strip().zfill(3))
+
+            if vazias:
+                # O MHA ainda nao recebeu as faturas do FLEX: a coluna "Nota
+                # Fiscal ERP" saiu vazia. Gera de novo daqui a pouco.
+                tentativas = _listagens_vazias.get(fila_id, 0) + 1
+                _listagens_vazias[fila_id] = tentativas
+                if tentativas >= config.MAX_TENTATIVAS_LISTAGEM:
+                    db.marcar_romaneio_precisa_manual(
+                        fila_id,
+                        f"Problema na etapa LISTAGEM (MHA): a coluna 'Nota Fiscal ERP' continuou vazia apos "
+                        f"{tentativas} tentativas. O faturamento no FLEX deu certo - imprimir as notas e a "
+                        "listagem manualmente e finalizar a saida no MHA.",
+                    )
+                    print(
+                        f"[mha] ERRO: listagem do romaneio {romaneio} (loja(s) {', '.join(vazias)}) continua sem "
+                        f"Nota Fiscal ERP apos {tentativas} tentativas - marcado pra faturar MANUALMENTE"
+                    )
+                else:
+                    _listagem_proxima_tentativa[fila_id] = time.time() + config.ESPERA_ENTRE_TENTATIVAS_LISTAGEM
+                    print(
+                        f"[mha] Listagem do romaneio {romaneio} (loja(s) {', '.join(vazias)}) saiu sem Nota Fiscal ERP "
+                        f"(MHA ainda sincronizando com o FLEX) - gero de novo em {config.ESPERA_ENTRE_TENTATIVAS_LISTAGEM}s "
+                        f"({tentativas}/{config.MAX_TENTATIVAS_LISTAGEM})"
+                    )
+                continue
+
+            db.marcar_status(fila_id, "status_listagem")
+            _listagens_vazias.pop(fila_id, None)
+            _listagem_proxima_tentativa.pop(fila_id, None)
+            print(f"[mha] Listagem gerada para {romaneio}")
         except Exception as erro:
-            _tratar_falha_mha(info, erro, driver)
+            _tratar_falha_mha(info, erro, driver, "LISTAGEM")
 
 
 def etapa_montar_arquivo_final():
@@ -341,7 +397,11 @@ def etapa_montar_arquivo_final():
             _refeitos_docs[info["id"]] = tentativas
             nomes = ", ".join(a for a, _ in faltando)
             if tentativas > MAX_REFAZER_DOCS_MHA:
-                db.marcar_romaneio_precisa_manual(info["id"])
+                db.marcar_romaneio_precisa_manual(
+                    info["id"],
+                    f"Problema na etapa ARQUIVO FINAL: {nomes} nao foi salvo na pasta apos "
+                    f"{MAX_REFAZER_DOCS_MHA} tentativas. Gerar o documento no MHA e imprimir manualmente.",
+                )
                 print(
                     f"[pdf] ERRO: {nomes} do romaneio {info['romaneio']} continua faltando apos "
                     f"{MAX_REFAZER_DOCS_MHA} tentativas - marcado pra faturar MANUALMENTE"

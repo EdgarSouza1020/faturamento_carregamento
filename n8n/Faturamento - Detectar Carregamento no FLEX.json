@@ -1,0 +1,159 @@
+{
+  "name": "Faturamento - Detectar Carregamento no FLEX",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        -208
+      ],
+      "id": "f85d0700-a824-4d76-9f65-180c84035a92",
+      "name": "When clicking ‘Execute workflow’",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO fila_romaneios (romaneio)\nVALUES ($1)\nON CONFLICT (romaneio) DO UPDATE SET atualizado_em = now()\nRETURNING id;\n",
+        "options": {
+          "queryReplacement": "={{ $json.romaneio }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        560,
+        0
+      ],
+      "id": "71a91544-a3ef-49df-9740-9ad628b2e6fc",
+      "name": "Gravar Romaneio (Cabeçalho)",
+      "credentials": {
+        "postgres": {
+          "id": "UGKNSmynYaK7XUA7",
+          "name": "Postgres IA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO leitura_erp (fila_id, carregamento, pedido, unidade, especie, loja, numero_pedido, faturar)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8)\nON CONFLICT (carregamento, pedido) DO UPDATE SET\n    unidade = EXCLUDED.unidade,\n    especie = EXCLUDED.especie,\n    loja = EXCLUDED.loja,\n    numero_pedido = EXCLUDED.numero_pedido,\n    faturar = EXCLUDED.faturar;\n",
+        "options": {
+          "queryReplacement": "={{ $json.id }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.carregamento }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.carrinho }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.pvec_unid_codigo }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.pvec_espe_codigo }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.pvec_clie_codigo }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.numpedidod }}\n{{ $(\"Buscar Carregamentos ERP\").item.json.faturar === 'S' }}\n"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        848,
+        0
+      ],
+      "id": "53eb2c61-9740-4a69-9bf7-a8aa414a1c8a",
+      "name": "Gravar Pedido (Item)",
+      "credentials": {
+        "postgres": {
+          "id": "UGKNSmynYaK7XUA7",
+          "name": "Postgres IA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from (\nselect p.pvec_numero as numpedidod,\n       p.pvec_carregamento as carregamento,\n       p.pvec_pedcliente as carrinho,\n       p.pvec_romaneiocliente as romaneio,\n       p.pvec_unid_codigo,\n       p.pvec_clie_codigo,\n       c.clie_nome,\n       p.pvec_datamvto,\n       p.pvec_espe_codigo,\n       p.pvec_fpgto_codigo,\n       p.pvec_horalcto,\n       p.pvec_observacao,\n       case when p.pvec_dcto_codigo = '7068' then 'N' else 'S' end as faturar,\n       coalesce((select count(a.pvec_carregamento) from pedvendac a where a.pvec_romaneiocliente = p.pvec_romaneiocliente and a.pvec_dcto_codigo = '7068'), 0) as qtde_carregamento_7068,\n       count(*) filter (where p.pvec_dcto_codigo <> '7068') over (partition by p.pvec_romaneiocliente) as qtde_faturar\nfrom pedvendac p\ninner join clientes c on (c.clie_codigo = p.pvec_clie_codigo)\nwhere p.pvec_observacao > '0'\nand p.pvec_observacao not like '%trigger%'\nand p.pvec_observacao not like '%cancelado%'\nand p.pvec_status = 'P'\nand p.pvec_unid_codigo < '100'\nand p.pvec_carregamento > '0'\nand p.pvec_pedcliente > '0'\nand p.pvec_pedcliente not in ('0000005475582','0000005475438','0000005475605','0000005475636','0000005475650','0000005475681','0000005475520','0000005384112','0000005384341','0000005384105','0000005384129','0000005384136','0000005384310','0000005438617','0000005384150','0000005384143','0000005384167','0000005384327','0000005384174','0000005383726','0000005384297','0000005384266','0000005384273','0000005384280','0000005384204','0000005384211','0000005384228','0000005384235','0000005384334','0000005384365','0000005384259','0000005400683','0000005384242','0000005384198','0000005384181','0000005384099','0000005180127','0000005132089','0000005138074','0000005131433','0000005130634','0000005130580','0000005129997','0001455883','0001449532','0001629169','0001462570','0000005032952','0000005073399')\n) t\nwhere t.qtde_faturar > 0;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        272,
+        0
+      ],
+      "id": "ca26df9c-2e1c-4c9c-be98-82e31422591a",
+      "name": "Buscar Carregamentos ERP",
+      "credentials": {
+        "postgres": {
+          "id": "aWdgYjuDS36KGXKS",
+          "name": "Postgres ERP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c77813c0-0ca6-4b85-89cf-f2f46403bf73",
+      "name": "Schedule Trigger 1min"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        []
+      ]
+    },
+    "Gravar Romaneio (Cabeçalho)": {
+      "main": [
+        [
+          {
+            "node": "Gravar Pedido (Item)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Carregamentos ERP": {
+      "main": [
+        [
+          {
+            "node": "Gravar Romaneio (Cabeçalho)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger 1min": {
+      "main": [
+        [
+          {
+            "node": "Buscar Carregamentos ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "4dc930ae-7079-4906-8dbd-046ee2886cac",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "296ab0b9b4cc3119be10fa314b77614e5a0351f118ad19e2e3d98c115a9b0cb2"
+  },
+  "nodeGroups": [],
+  "id": "CmWlyVrm39LhGNrW",
+  "tags": []
+}
