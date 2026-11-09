@@ -9,6 +9,8 @@ outro diretamente).
 
 Uso:
     python worker_mha.py
+
+Pra descartar um romaneio cancelado, ver descartar.py.
 """
 import time
 

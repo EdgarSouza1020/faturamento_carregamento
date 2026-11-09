@@ -93,6 +93,16 @@ ESPERA_ENTRE_TENTATIVAS_LISTAGEM = int(os.environ.get("ESPERA_ENTRE_TENTATIVAS_L
 MAX_TENTATIVAS_LISTAGEM = int(os.environ.get("MAX_TENTATIVAS_LISTAGEM", "6"))
 
 
+# Idade maxima (em horas, contada a partir de fila_romaneios.criado_em) pra um
+# romaneio ainda ser trabalhado pelos workers. Passou disso, o robo IGNORA ele
+# (nao tenta continuar nem recomecar) e so cuida dos romaneios recentes - assim
+# sobra de dias atras nunca atrapalha o carregamento novo e ninguem precisa
+# limpar o banco na mao. Nada e apagado/alterado no banco: so deixa de ser
+# pego. Pra voltar a processar um antigo, aumenta o valor no .env (ou
+# atualiza criado_em dele).
+IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS", "4"))
+
+
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"
 

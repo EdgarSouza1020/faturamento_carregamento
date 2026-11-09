@@ -47,13 +47,23 @@ def _executar(query, params=None, retornar=False):
 # Cabecalho (fila_romaneios) - uma linha por romaneio (um caminhao)
 # ---------------------------------------------------------------------------
 
+def _recente(alias=""):
+    """Condicao SQL: so romaneios 'recentes' (criado_em dentro de
+    config.IDADE_MAXIMA_ROMANEIO_HORAS). Romaneio parado ha mais tempo que
+    isso e ignorado por todas as etapas - ver nota em config.py. O valor
+    vem do config (numero), nao de entrada externa."""
+    prefixo = f"{alias}." if alias else ""
+    horas = float(config.IDADE_MAXIMA_ROMANEIO_HORAS)
+    return f"{prefixo}criado_em >= now() - interval '{horas} hours'"
+
+
 def buscar_romaneios_aguardando_liberacao():
     """Romaneios que ainda nao tiveram a 'Saida Liberada' confirmada no MHA."""
     return _executar(
-        """
+        f"""
         SELECT id, romaneio, tentativas_liberacao
         FROM fila_romaneios
-        WHERE status_liberacao = 'pendente'
+        WHERE status_liberacao = 'pendente' AND {_recente()}
         ORDER BY criado_em
         """,
         retornar=True,
@@ -91,6 +101,28 @@ def marcar_saiu_do_mha(fila_id):
     _executar(
         "UPDATE fila_romaneios SET status_liberacao = 'saiu_do_mha', atualizado_em = now() WHERE id = %s",
         (fila_id,),
+    )
+
+
+def descartar_romaneio(romaneio):
+    """Descarte manual (python worker_mha.py --descartar <romaneio>): tira o
+    romaneio da fila de TODAS as etapas, MHA e FLEX (ambos so pegam
+    status_liberacao = 'pendente'/'liberado'). Reaproveita 'saiu_do_mha', que
+    o painel e o n8n ja tratam como "ignorar" (sem alerta de travado).
+
+    So mexe em romaneio ainda em andamento (nao concluido na portaria).
+    Devolve as linhas afetadas (vazio = nenhum romaneio em andamento com esse numero)."""
+    return _executar(
+        """
+        UPDATE fila_romaneios
+        SET status_liberacao = 'saiu_do_mha', atualizado_em = now()
+        WHERE romaneio::text = %s
+          AND status_liberacao IN ('pendente', 'liberado')
+          AND status_portaria <> 'feito'
+        RETURNING id, romaneio, placa
+        """,
+        (str(romaneio).strip(),),
+        retornar=True,
     )
 
 
@@ -161,6 +193,7 @@ def buscar_romaneios_liberados_pendentes(status_coluna):
         SELECT id, romaneio, placa, pasta_destino
         FROM fila_romaneios
         WHERE status_liberacao = 'liberado' AND {status_coluna} = 'pendente'
+          AND {_recente()}
           AND NOT EXISTS (
               SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
           )
@@ -173,12 +206,14 @@ def buscar_romaneios_liberados_pendentes(status_coluna):
 def buscar_romaneios_prontos_para_faturar():
     """Romaneios liberados que tem pelo menos 1 pedido ainda pendente de fatura."""
     return _executar(
-        """
-        SELECT DISTINCT f.id, f.romaneio, f.placa, f.pasta_destino
+        f"""
+        SELECT DISTINCT f.id, f.romaneio, f.placa, f.pasta_destino, f.criado_em
         FROM fila_romaneios f
         INNER JOIN leitura_erp p ON p.fila_id = f.id
         WHERE f.status_liberacao = 'liberado' AND p.status_faturamento = 'pendente'
           AND NOT p.precisa_manual AND p.faturar
+          AND {_recente('f')}
+        ORDER BY f.criado_em
         """,
         retornar=True,
     )
@@ -188,10 +223,11 @@ def buscar_romaneios_prontos_para_listagem():
     """Romaneios com TODOS os pedidos ja faturados, mas listagem ainda pendente.
     Pedidos de tele-vendas (faturar = false) nao contam: o robo nunca fatura eles."""
     return _executar(
-        """
+        f"""
         SELECT f.id, f.romaneio, f.placa, f.pasta_destino
         FROM fila_romaneios f
         WHERE f.status_liberacao = 'liberado'
+          AND {_recente('f')}
           AND f.status_listagem = 'pendente'
           AND NOT EXISTS (
               SELECT 1 FROM leitura_erp m WHERE m.fila_id = f.id AND m.precisa_manual
@@ -208,10 +244,11 @@ def buscar_romaneios_prontos_para_listagem():
 def buscar_romaneios_prontos_para_arquivo_final():
     """Docs do MHA + faturamento completos, faltando so montar o PDF unico."""
     return _executar(
-        """
+        f"""
         SELECT id, romaneio, placa, pasta_destino
         FROM fila_romaneios
         WHERE status_liberacao = 'liberado'
+          AND {_recente()}
           AND status_romaneio_doc = 'feito'
           AND status_vale_pallet = 'feito'
           AND status_listagem = 'feito'
@@ -238,10 +275,11 @@ def marcar_romaneio_precisa_manual(fila_id, motivo=None):
 def buscar_romaneios_prontos_para_portaria():
     """Arquivo final pronto, faltando so a exclusao da linha 'Saida Liberada'."""
     return _executar(
-        """
+        f"""
         SELECT id, romaneio, placa, pasta_destino
         FROM fila_romaneios
         WHERE status_arquivo_final = 'feito' AND status_portaria = 'pendente'
+          AND {_recente()}
         """,
         retornar=True,
     )
