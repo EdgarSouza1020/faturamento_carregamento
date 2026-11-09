@@ -100,7 +100,13 @@ MAX_TENTATIVAS_LISTAGEM = int(os.environ.get("MAX_TENTATIVAS_LISTAGEM", "6"))
 # limpar o banco na mao. Nada e apagado/alterado no banco: so deixa de ser
 # pego. Pra voltar a processar um antigo, aumenta o valor no .env (ou
 # atualiza criado_em dele).
-IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS", "4"))
+IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS", "3"))
+
+
+# Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
+# DATA (AAAA-MM-DD) com mais de N dias, tanto na PASTA_COMPARTILHADA (IMPRIMIR.pdf)
+# quanto na PASTA_TRABALHO (arquivos soltos). 0 desliga a limpeza.
+DIAS_RETENCAO_PASTAS = int(os.environ.get("DIAS_RETENCAO_PASTAS", "4"))
 
 
 # Titulo da tela de login (descoberto via listar_janelas.py)

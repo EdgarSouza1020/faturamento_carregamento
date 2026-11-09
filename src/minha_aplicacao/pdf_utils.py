@@ -67,8 +67,17 @@ def montar_pdf_final(pasta_destino, arquivos_e_copias, nome_saida="IMPRIMIR.pdf"
         for _ in range(copias):
             escritor.append(str(caminho))
 
+    # Grava num arquivo temporario e so renomeia no fim: se o disco encher (ou
+    # qualquer erro de escrita) no meio, NAO fica um IMPRIMIR.pdf de 0 KB (ou
+    # pela metade) na pasta parecendo valido - o temporario e apagado.
     caminho_saida = Path(pasta_destino) / nome_saida
-    with open(caminho_saida, "wb") as arquivo_saida:
-        escritor.write(arquivo_saida)
+    caminho_temp = caminho_saida.with_name(caminho_saida.name + ".tmp")
+    try:
+        with open(caminho_temp, "wb") as arquivo_saida:
+            escritor.write(arquivo_saida)
+        caminho_temp.replace(caminho_saida)
+    except BaseException:
+        caminho_temp.unlink(missing_ok=True)
+        raise
 
     return caminho_saida

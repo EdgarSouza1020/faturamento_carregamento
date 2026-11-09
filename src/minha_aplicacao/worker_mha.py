@@ -15,10 +15,12 @@ Pra descartar um romaneio cancelado, ver descartar.py.
 import time
 
 import automacao_mha
+from limpeza import limpar_pastas_antigas
 from orquestrador import executar_ciclo_mha, pegar_e_zerar_falhas_do_ciclo
 
 INTERVALO_SEGUNDOS = 30
 CICLOS_COM_FALHA_PARA_RELOGIN = 3
+INTERVALO_LIMPEZA_SEGUNDOS = 6 * 3600  # limpeza das pastas antigas (limpeza.py)
 
 
 def main() -> None:
@@ -28,8 +30,12 @@ def main() -> None:
 
     print(f"Worker MHA rodando - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
     ciclos_com_falha = 0
+    proxima_limpeza = 0.0
     try:
         while True:
+            if time.time() >= proxima_limpeza:
+                limpar_pastas_antigas()
+                proxima_limpeza = time.time() + INTERVALO_LIMPEZA_SEGUNDOS
             try:
                 executar_ciclo_mha(driver)
             except Exception as erro:  # nao deixa o worker morrer por 1 erro

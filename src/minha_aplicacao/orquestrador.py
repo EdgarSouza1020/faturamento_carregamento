@@ -368,84 +368,99 @@ def etapa_listagem(driver):
 
 def etapa_montar_arquivo_final():
     for info in db.buscar_romaneios_prontos_para_arquivo_final():
-        pasta = _pasta_local(info)
-
-        # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
-        # pasta (um arquivo por nota, prefixo "nf_").
-        notas_pdf = sorted(pasta.glob("nf_*.pdf"))
-        if not notas_pdf:
-            continue  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
-
-        # Uma listagem por loja (ver etapa_listagem) - junta todas as que
-        # ja foram geradas pra esse romaneio.
-        listagens_pdf = sorted(pasta.glob("listagem_*.pdf"))
-
-        # Documentos do MHA que estao marcados como 'feito' mas NAO estao na
-        # pasta (ex: o romaneio.pdf nao foi salvo): volta o status pra
-        # 'pendente' pro MHA gerar de novo. Depois de algumas tentativas sem
-        # sucesso, vira erro (faturamento avisado por e-mail).
-        faltando = [
-            (arquivo, coluna)
-            for arquivo, coluna in (
-                ("romaneio.pdf", "status_romaneio_doc"),
-                ("vale_pallet.pdf", "status_vale_pallet"),
-            )
-            if not (pasta / arquivo).exists()
-        ]
-        if faltando:
-            tentativas = _refeitos_docs.get(info["id"], 0) + 1
-            _refeitos_docs[info["id"]] = tentativas
-            nomes = ", ".join(a for a, _ in faltando)
-            if tentativas > MAX_REFAZER_DOCS_MHA:
-                db.marcar_romaneio_precisa_manual(
-                    info["id"],
-                    f"Problema na etapa ARQUIVO FINAL: {nomes} nao foi salvo na pasta apos "
-                    f"{MAX_REFAZER_DOCS_MHA} tentativas. Gerar o documento no MHA e imprimir manualmente.",
-                )
-                print(
-                    f"[pdf] ERRO: {nomes} do romaneio {info['romaneio']} continua faltando apos "
-                    f"{MAX_REFAZER_DOCS_MHA} tentativas - marcado pra faturar MANUALMENTE"
-                )
-            else:
-                for _, coluna in faltando:
-                    db.marcar_status(info["id"], coluna, "pendente")
-                print(
-                    f"[pdf] Faltou {nomes} do romaneio {info['romaneio']} - vou gerar de novo "
-                    f"({tentativas}/{MAX_REFAZER_DOCS_MHA})"
-                )
-            continue
-
-        arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
-        arquivos_e_copias += [
-            (pasta / "romaneio.pdf", 3),
-            (pasta / "vale_pallet.pdf", 1),
-        ]
-        arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
-
+        # Erro aqui (ex: disco cheio) so afeta ESTE romaneio: conta como falha
+        # (apos MAX_FALHAS_MHA vira "faturar manualmente" + e-mail) e nao
+        # derruba o resto do ciclo (outros romaneios, portaria...).
         try:
-            arquivo_final = montar_pdf_final(pasta, arquivos_e_copias)
-        except FileNotFoundError as erro:
-            print(f"[pdf] Ainda falta arquivo para {info['romaneio']}: {erro}")
-            continue
+            _montar_arquivo_final_do_romaneio(info)
+        except Exception as erro:
+            _tratar_falha_mha(info, erro, etapa="ARQUIVO FINAL")
 
-        # So o IMPRIMIR.pdf vai pra pasta "publica" (PASTA_COMPARTILHADA) -
-        # os soltos ficam na pasta de trabalho. info["pasta_destino"] ja E
-        # a parte relativa (<data>/<placa>_<romaneio>) - reaproveita ela
-        # em vez de recalcular a data de hoje aqui, pra nao desencontrar
-        # se isso rodar perto da meia-noite.
-        pasta_publica = Path(config.PASTA_COMPARTILHADA) / info["pasta_destino"]
-        pasta_publica.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(arquivo_final, pasta_publica / arquivo_final.name)
 
-        db.marcar_status(info["id"], "status_arquivo_final")
-        print(f"[pdf] Arquivo final montado e copiado pra {pasta_publica}")
+def _montar_arquivo_final_do_romaneio(info):
+    pasta = _pasta_local(info)
+
+    # As NFs em PDF sao salvas pelo automacao_flex.py dentro dessa mesma
+    # pasta (um arquivo por nota, prefixo "nf_").
+    notas_pdf = sorted(pasta.glob("nf_*.pdf"))
+    if not notas_pdf:
+        return  # notas ainda nao apareceram na pasta - tenta de novo no proximo ciclo
+
+    # Uma listagem por loja (ver etapa_listagem) - junta todas as que
+    # ja foram geradas pra esse romaneio.
+    listagens_pdf = sorted(pasta.glob("listagem_*.pdf"))
+
+    # Documentos do MHA que estao marcados como 'feito' mas NAO estao na
+    # pasta (ex: o romaneio.pdf nao foi salvo): volta o status pra
+    # 'pendente' pro MHA gerar de novo. Depois de algumas tentativas sem
+    # sucesso, vira erro (faturamento avisado por e-mail).
+    faltando = [
+        (arquivo, coluna)
+        for arquivo, coluna in (
+            ("romaneio.pdf", "status_romaneio_doc"),
+            ("vale_pallet.pdf", "status_vale_pallet"),
+        )
+        if not (pasta / arquivo).exists()
+    ]
+    if faltando:
+        tentativas = _refeitos_docs.get(info["id"], 0) + 1
+        _refeitos_docs[info["id"]] = tentativas
+        nomes = ", ".join(a for a, _ in faltando)
+        if tentativas > MAX_REFAZER_DOCS_MHA:
+            db.marcar_romaneio_precisa_manual(
+                info["id"],
+                f"Problema na etapa ARQUIVO FINAL: {nomes} nao foi salvo na pasta apos "
+                f"{MAX_REFAZER_DOCS_MHA} tentativas. Gerar o documento no MHA e imprimir manualmente.",
+            )
+            print(
+                f"[pdf] ERRO: {nomes} do romaneio {info['romaneio']} continua faltando apos "
+                f"{MAX_REFAZER_DOCS_MHA} tentativas - marcado pra faturar MANUALMENTE"
+            )
+        else:
+            for _, coluna in faltando:
+                db.marcar_status(info["id"], coluna, "pendente")
+            print(
+                f"[pdf] Faltou {nomes} do romaneio {info['romaneio']} - vou gerar de novo "
+                f"({tentativas}/{MAX_REFAZER_DOCS_MHA})"
+            )
+        return
+
+    arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
+    arquivos_e_copias += [
+        (pasta / "romaneio.pdf", 3),
+        (pasta / "vale_pallet.pdf", 1),
+    ]
+    arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
+
+    try:
+        arquivo_final = montar_pdf_final(pasta, arquivos_e_copias)
+    except FileNotFoundError as erro:
+        print(f"[pdf] Ainda falta arquivo para {info['romaneio']}: {erro}")
+        return
+
+    # So o IMPRIMIR.pdf vai pra pasta "publica" (PASTA_COMPARTILHADA) -
+    # os soltos ficam na pasta de trabalho. info["pasta_destino"] ja E
+    # a parte relativa (<data>/<placa>_<romaneio>) - reaproveita ela
+    # em vez de recalcular a data de hoje aqui, pra nao desencontrar
+    # se isso rodar perto da meia-noite.
+    pasta_publica = Path(config.PASTA_COMPARTILHADA) / info["pasta_destino"]
+    pasta_publica.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(arquivo_final, pasta_publica / arquivo_final.name)
+
+    db.marcar_status(info["id"], "status_arquivo_final")
+    _falhas_mha.pop(info["id"], None)
+    print(f"[pdf] Arquivo final montado e copiado pra {pasta_publica}")
 
 
 def etapa_portaria(driver):
     for info in db.buscar_romaneios_prontos_para_portaria():
-        automacao_mha.confirmar_saida_portaria(driver, info["placa"])
-        db.marcar_status(info["id"], "status_portaria")
-        print(f"[mha] Portaria confirmada para {info['romaneio']}")
+        try:
+            automacao_mha.confirmar_saida_portaria(driver, info["placa"])
+            db.marcar_status(info["id"], "status_portaria")
+            _falhas_mha.pop(info["id"], None)
+            print(f"[mha] Portaria confirmada para {info['romaneio']}")
+        except Exception as erro:
+            _tratar_falha_mha(info, erro, driver, "PORTARIA")
 
 
 def executar_ciclo_mha(driver):

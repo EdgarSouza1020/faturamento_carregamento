@@ -1,0 +1,193 @@
+{
+  "name": "Acompanhamento do faturamento (unificado)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "ce0aebad-63cf-44f5-bf69-de4fc12a385a",
+      "name": "A cada 1 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ev AS (\n  SELECT f.id,\n         (f.faturamento_iniciado_em IS NOT NULL AND NOT f.notificado_inicio) AS inicio,\n         (f.status_portaria = 'feito' AND NOT f.notificado_portaria) AS concluido,\n         (f.status_portaria <> 'feito' AND f.faturamento_iniciado_em < now() - interval '30 minutes'\n            AND NOT f.notificado_atraso\n            AND NOT EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.precisa_manual)) AS atraso,\n         EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.precisa_manual AND NOT p.notificado_manual) AS manual\n  FROM fila_romaneios f\n  WHERE f.criado_em >= now() - interval '1 day'\n    AND f.status_liberacao NOT IN ('saiu_do_mha', 'ignorado_unidade_001')\n)\nSELECT COALESCE(array_agg(id) FILTER (WHERE inicio), '{}') AS ids_inicio,\n       COALESCE(array_agg(id) FILTER (WHERE concluido), '{}') AS ids_concluido,\n       COALESCE(array_agg(id) FILTER (WHERE atraso), '{}') AS ids_atraso,\n       COALESCE(array_agg(id) FILTER (WHERE manual), '{}') AS ids_manual,\n       array_agg(id) AS ids_todos\nFROM ev\nWHERE inicio OR concluido OR atraso OR manual\nHAVING count(*) > 0;",
+        "options": {}
+      },
+      "id": "a0a05527-7bad-473f-bcef-89e607063794",
+      "name": "Detectar eventos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        256,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "UGKNSmynYaK7XUA7",
+          "name": "Postgres IA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT f.id, f.placa, f.romaneio,\n       string_agg(DISTINCT p.carregamento::text, ', ') AS carregamentos,\n       CASE\n         WHEN f.status_liberacao = 'saiu_do_mha' THEN 'Saiu do MHA (fazer manual)'\n         WHEN f.status_liberacao = 'ignorado_unidade_001' THEN 'Não realizado pelo robô porque pertence à unidade 001'\n         WHEN f.status_portaria = 'feito' THEN 'Concluído'\n         WHEN bool_or(p.precisa_manual) THEN 'FATURAR MANUALMENTE'\n         WHEN f.status_liberacao = 'pendente' THEN 'Aguardando liberação no MHA'\n         WHEN f.faturamento_iniciado_em IS NULL THEN 'Na fila do FLEX'\n         WHEN f.faturamento_iniciado_em < now() - interval '30 minutes' THEN 'ATRASADO'\n         ELSE 'Em andamento'\n       END AS situacao,\n       to_char((f.criado_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS hora_inicio,\n       CASE WHEN f.status_portaria = 'feito'\n            THEN to_char((f.atualizado_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') END AS hora_conclusao,\n       CASE WHEN f.status_portaria = 'feito'\n            THEN round(extract(epoch FROM (f.atualizado_em - f.criado_em)) / 60)::int END AS minutos,\n       COUNT(p.id) FILTER (WHERE p.faturar AND p.status_faturamento = 'feito') AS notas_faturadas,\n       COUNT(p.id) FILTER (WHERE NOT p.faturar) AS qtd_tele_vendas,\n       COALESCE(json_agg(json_build_object('carrinho', p.pedido, 'carregamento', p.carregamento,\n                                           'unidade', p.unidade, 'numpedidod', p.numero_pedido)\n                         ORDER BY p.carregamento, p.pedido) FILTER (WHERE NOT p.faturar), '[]'::json) AS tele_vendas,\n       string_agg(DISTINCT p.motivo_manual, ' | ') AS motivo,\n       COALESCE(bool_or(p.status_gravado = 'feito'), false) AS nota_ja_gerada,\n       round(extract(epoch FROM (now() - f.faturamento_iniciado_em)) / 60)::int AS minutos_flex\nFROM fila_romaneios f\nLEFT JOIN leitura_erp p ON p.fila_id = f.id\nWHERE f.criado_em >= date_trunc('day', now())\n   OR f.id = ANY(ARRAY[{{ $('Detectar eventos').first().json.ids_todos.join(',') }}]::bigint[])\nGROUP BY f.id\nORDER BY f.criado_em;",
+        "options": {}
+      },
+      "id": "36f69208-ec3f-4a03-8495-e1677d3547fd",
+      "name": "Situação do dia",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        512,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "UGKNSmynYaK7XUA7",
+          "name": "Postgres IA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst th = 'border:1px solid #999;padding:6px 10px;background:#f2f2f2;text-align:left';\nconst td = 'border:1px solid #999;padding:6px 10px';\nconst ev = $('Detectar eventos').first().json;\nconst linhas = $input.all().map(i => i.json);\nconst lista = a => (a || []).map(String);\nconst sel = a => linhas.filter(l => lista(a).includes(String(l.id)));\n\nconst ruim = s => s === 'FATURAR MANUALMENTE' || s === 'ATRASADO' || s.startsWith('Saiu do MHA');\nconst ign = s => s.startsWith('Não realizado pelo robô');\nconst cor = s => s === 'Concluído' ? '#d4edda' : ign(s) ? '#e2e3e5' : ruim(s) ? '#f8d7da' : '#fff3cd';\n\nconst corpo = linhas.map(l => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(l.carregamentos)}</td><td style=\"${td};background:${cor(l.situacao)}\"><b>${esc(l.situacao)}</b></td><td style=\"${td}\">${esc(l.hora_inicio)}</td><td style=\"${td}\">${esc(l.hora_conclusao ?? '-')}</td><td style=\"${td}\">${l.minutos == null ? '-' : esc(l.minutos) + ' min'}</td><td style=\"${td}\">${esc(l.notas_faturadas)}</td></tr>`).join('');\n\nconst ok = linhas.filter(l => l.situacao === 'Concluído').length;\nconst erros = linhas.filter(l => l.situacao === 'FATURAR MANUALMENTE').length;\nconst ignorados = linhas.filter(l => ign(l.situacao)).length;\nconst andamento = linhas.length - ok - erros - ignorados;\nconst decididos = ok + erros;\nconst pct = decididos > 0 ? Math.round((ok / decididos) * 100) + '%' : '-';\nconst eficacia = decididos > 0 ? pct + ' (' + ok + ' de ' + decididos + ')' : '-';\n\nconst bloco = (fundo, borda, titulo, texto) => `<div style=\"background:${fundo};border-left:4px solid ${borda};padding:10px 14px;margin:10px 0;font-family:Arial,sans-serif;font-size:14px\"><b>${titulo}</b><br>${texto}</div>`;\nconst nome = l => `${esc(l.placa)} / romaneio ${esc(l.romaneio)}`;\nlet eventos = '';\nconst assuntos = [];\n\nconst ini = sel(ev.ids_inicio);\nif (ini.length) { assuntos.push('🚚 Iniciado'); eventos += bloco('#e8f0fe', '#1a73e8', '🚚 Carregamento iniciado no FLEX', ini.map(nome).join('<br>')); }\n\nconst manuais = sel(ev.ids_manual);\nif (manuais.length) {\n  assuntos.push('⚠️ Faturar MANUALMENTE');\n  eventos += bloco('#f8d7da', '#dc3545', '⚠️ FATURAR MANUALMENTE - o robô não conseguiu concluir', manuais.map(l => `${nome(l)} (carregamento(s) ${esc(l.carregamentos)}) - NF já gerada no FLEX? ${l.nota_ja_gerada ? 'Sim, falta só imprimir/salvar os PDFs' : 'Não'}<br><i>${esc(l.motivo ?? 'O robô não conseguiu concluir')}</i>`).join('<br><br>'));\n}\n\nconst atrasos = sel(ev.ids_atraso);\nif (atrasos.length) {\n  assuntos.push('⏱️ Atraso');\n  eventos += bloco('#fff3cd', '#f0ad4e', '⏱️ ATRASO - passou de 30 minutos desde que o FLEX começou e ainda não concluiu', atrasos.map(l => `${nome(l)} - ${esc(l.minutos_flex)} min no FLEX`).join('<br>'));\n}\n\nconst concluidos = sel(ev.ids_concluido);\nif (concluidos.length) {\n  assuntos.push('✅ Concluído');\n  eventos += bloco('#d4edda', '#28a745', '✅ PRONTO PARA IMPRIMIR - o IMPRIMIR.pdf já está na pasta compartilhada', concluidos.map(nome).join('<br>'));\n  for (const l of concluidos.filter(x => Number(x.qtd_tele_vendas) > 0)) {\n    const itens = (l.tele_vendas || []).map(t => `<tr><td style=\"${td}\">${esc(l.placa)}</td><td style=\"${td}\">${esc(t.carrinho)}</td><td style=\"${td}\">${esc(t.carregamento)}</td><td style=\"${td}\">${esc(l.romaneio)}</td><td style=\"${td}\">${esc(t.unidade)}</td><td style=\"${td}\">${esc(t.numpedidod)}</td></tr>`).join('');\n    eventos += bloco('#fff3cd', '#f0ad4e', '⚠️ Possui nota de Tele-Vendas que deve ser impressa manualmente', `Romaneio ${esc(l.romaneio)} (placa ${esc(l.placa)}): ${esc(l.notas_faturadas)} nota(s) faturada(s) e ${esc(l.qtd_tele_vendas)} de tele-vendas.`) + `<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\"><tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Carrinho</th><th style=\"${th}\">Carregamento</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Unidade</th><th style=\"${th}\">Nº do pedido</th></tr>${itens}</table>`;\n  }\n}\n\nconst agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\nconst banner = `<div style=\"background:#e8f0fe;border-left:4px solid #1a73e8;padding:10px 14px;margin-bottom:14px;font-family:Arial,sans-serif;font-size:13px\"><b>🤖 Automação do faturamento de carregamentos</b><br>Este e-mail faz parte do desenvolvimento da automação do faturamento e está em fase de acompanhamento.</div>`;\nconst resumo = `<p style=\"font-family:Arial,sans-serif;font-size:14px\"><b>Acompanhamento do faturamento</b> - ${agora}<br>${linhas.length} romaneio(s) hoje: ✅ ${ok} concluído(s) &nbsp; ❌ ${erros} com erro &nbsp; 🔄 ${andamento} em andamento/na fila &nbsp; ➖ ${ignorados} não realizado(s) pelo robô (unidade 001)<br><b>📈 Eficácia do dia: ${eficacia}</b> <span style=\"color:#777\">(concluídos ÷ concluídos + com erro; os em andamento não entram)</span></p>`;\nconst tabela = `<table style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\"><tr><th style=\"${th}\">Placa</th><th style=\"${th}\">Romaneio</th><th style=\"${th}\">Carregamentos</th><th style=\"${th}\">Situação</th><th style=\"${th}\">Início</th><th style=\"${th}\">Conclusão</th><th style=\"${th}\">Tempo de execução</th><th style=\"${th}\">Notas faturadas</th></tr>${corpo}</table>`;\nconst rodape = `<p style=\"margin-top:20px;font-family:Arial,sans-serif;font-size:11px;color:#999\">Esse e-mail foi gerado de maneira automática pela IA GTOP.</p>`;\n\nreturn [{ json: {\n  html: banner + eventos + resumo + tabela + rodape,\n  assunto: assuntos.join(' | ') + ' - Faturamento (eficácia do dia: ' + pct + ')',\n  ids_inicio: lista(ev.ids_inicio), ids_concluido: lista(ev.ids_concluido),\n  ids_atraso: lista(ev.ids_atraso), ids_manual: lista(ev.ids_manual)\n} }];"
+      },
+      "id": "196d4ad5-2bfe-48c0-a020-578967880736",
+      "name": "Montar e-mail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "no-reply@redetop.com.br",
+        "toEmail": "cn.faturamento@redetop.com.br",
+        "subject": "={{ $json.assunto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "ccEmail": "edgar.souza@redetop.com.br"
+        }
+      },
+      "id": "5be05ccc-3e1f-4620-b54b-b4b5f4d221e6",
+      "name": "Enviar e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1024,
+        0
+      ],
+      "webhookId": "bed7ca09-ae49-4de3-b4e6-a11352526407",
+      "credentials": {
+        "smtp": {
+          "id": "Wmy669YGSEVpRcUL",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH a AS (UPDATE fila_romaneios SET notificado_inicio = true\n                WHERE id = ANY(ARRAY[{{ $('Montar e-mail').first().json.ids_inicio.join(',') }}]::bigint[]) RETURNING 1),\n     b AS (UPDATE fila_romaneios SET notificado_portaria = true\n                WHERE id = ANY(ARRAY[{{ $('Montar e-mail').first().json.ids_concluido.join(',') }}]::bigint[]) RETURNING 1),\n     c AS (UPDATE fila_romaneios SET notificado_atraso = true\n                WHERE id = ANY(ARRAY[{{ $('Montar e-mail').first().json.ids_atraso.join(',') }}]::bigint[]) RETURNING 1),\n     d AS (UPDATE leitura_erp SET notificado_manual = true\n                WHERE precisa_manual AND fila_id = ANY(ARRAY[{{ $('Montar e-mail').first().json.ids_manual.join(',') }}]::bigint[]) RETURNING 1)\nSELECT 1;",
+        "options": {}
+      },
+      "id": "40a5c086-eec0-49ed-9bcc-e043be36a32d",
+      "name": "Marcar eventos como avisados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1280,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "UGKNSmynYaK7XUA7",
+          "name": "Postgres IA"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "A cada 1 min": {
+      "main": [
+        [
+          {
+            "node": "Detectar eventos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detectar eventos": {
+      "main": [
+        [
+          {
+            "node": "Situação do dia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Situação do dia": {
+      "main": [
+        [
+          {
+            "node": "Montar e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar e-mail": {
+      "main": [
+        [
+          {
+            "node": "Enviar e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar e-mail": {
+      "main": [
+        [
+          {
+            "node": "Marcar eventos como avisados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "tags": []
+}
