@@ -459,6 +459,22 @@ def etapa_portaria(driver):
             db.marcar_status(info["id"], "status_portaria")
             _falhas_mha.pop(info["id"], None)
             print(f"[mha] Portaria confirmada para {info['romaneio']}")
+        except UnexpectedAlertPresentException as erro:
+            texto = _fechar_alerta_preso(driver) or getattr(erro, "alert_text", None) or str(erro)
+            texto_norm = texto.lower()
+            if "nenhum ve" in texto_norm and "pendente" in texto_norm:
+                # A busca pela placa na Saida (Deposito) nao achou veiculo
+                # pendente: o caminhao ja saiu (dado baixa na mao, ou uma
+                # tentativa anterior ja salvou). Nao ha mais nada a fazer
+                # na portaria - fecha o ciclo em vez de tentar pra sempre.
+                db.marcar_status(info["id"], "status_portaria")
+                _falhas_mha.pop(info["id"], None)
+                print(
+                    f"[mha] Portaria do romaneio {info['romaneio']}: o MHA nao tem mais veiculo pendente "
+                    f"(placa {info['placa']}) - caminhao ja saiu, marcado como concluido"
+                )
+            else:
+                _tratar_falha_mha(info, erro, driver, "PORTARIA")
         except Exception as erro:
             _tratar_falha_mha(info, erro, driver, "PORTARIA")
 

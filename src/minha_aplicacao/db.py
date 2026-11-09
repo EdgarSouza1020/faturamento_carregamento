@@ -280,6 +280,9 @@ def buscar_romaneios_prontos_para_portaria():
         FROM fila_romaneios
         WHERE status_arquivo_final = 'feito' AND status_portaria = 'pendente'
           AND {_recente()}
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
+          )
         """,
         retornar=True,
     )
