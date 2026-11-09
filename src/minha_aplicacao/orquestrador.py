@@ -217,10 +217,16 @@ def etapa_gerar_documentos_mha(driver):
     for info in db.buscar_romaneios_liberados_pendentes("status_vale_pallet"):
         try:
             pasta = _pasta_local(info)
-            automacao_mha.gerar_pdf_vale_pallet(driver, info["romaneio"], pasta)
+            salvo = automacao_mha.gerar_pdf_vale_pallet(driver, info["romaneio"], pasta)
+            if salvo is None:
+                # Sem vale pallet nesse romaneio: normal, segue sem ele.
+                db.marcar_sem_vale_pallet(info["id"])
             db.marcar_status(info["id"], "status_vale_pallet")
             _falhas_mha.pop(info["id"], None)
-            print(f"[mha] Vale pallet gerado para {info['romaneio']}")
+            if salvo is None:
+                print(f"[mha] Romaneio {info['romaneio']} nao possui vale pallet - seguindo sem ele")
+            else:
+                print(f"[mha] Vale pallet gerado para {info['romaneio']}")
         except Exception as erro:
             _tratar_falha_mha(info, erro, driver, "VALE PALLET")
 
@@ -394,12 +400,13 @@ def _montar_arquivo_final_do_romaneio(info):
     # pasta (ex: o romaneio.pdf nao foi salvo): volta o status pra
     # 'pendente' pro MHA gerar de novo. Depois de algumas tentativas sem
     # sucesso, vira erro (faturamento avisado por e-mail).
+    sem_vale = bool(info.get("sem_vale_pallet"))
+    docs_obrigatorios = [("romaneio.pdf", "status_romaneio_doc")]
+    if not sem_vale:  # romaneio sem vale pallet e normal: nao exige o arquivo
+        docs_obrigatorios.append(("vale_pallet.pdf", "status_vale_pallet"))
     faltando = [
         (arquivo, coluna)
-        for arquivo, coluna in (
-            ("romaneio.pdf", "status_romaneio_doc"),
-            ("vale_pallet.pdf", "status_vale_pallet"),
-        )
+        for arquivo, coluna in docs_obrigatorios
         if not (pasta / arquivo).exists()
     ]
     if faltando:
@@ -426,10 +433,9 @@ def _montar_arquivo_final_do_romaneio(info):
         return
 
     arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
-    arquivos_e_copias += [
-        (pasta / "romaneio.pdf", 3),
-        (pasta / "vale_pallet.pdf", 1),
-    ]
+    arquivos_e_copias.append((pasta / "romaneio.pdf", 3))
+    if not sem_vale:
+        arquivos_e_copias.append((pasta / "vale_pallet.pdf", 1))
     arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
 
     try:

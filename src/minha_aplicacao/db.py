@@ -245,7 +245,7 @@ def buscar_romaneios_prontos_para_arquivo_final():
     """Docs do MHA + faturamento completos, faltando so montar o PDF unico."""
     return _executar(
         f"""
-        SELECT id, romaneio, placa, pasta_destino
+        SELECT id, romaneio, placa, pasta_destino, sem_vale_pallet
         FROM fila_romaneios
         WHERE status_liberacao = 'liberado'
           AND {_recente()}
@@ -258,6 +258,15 @@ def buscar_romaneios_prontos_para_arquivo_final():
           )
         """,
         retornar=True,
+    )
+
+
+def marcar_sem_vale_pallet(fila_id):
+    """O romaneio nao tem vale pallet (comum em alguns carregamentos): segue
+    sem ele, e o e-mail de 'pronto pra imprimir' mostra a observacao."""
+    _executar(
+        "UPDATE fila_romaneios SET sem_vale_pallet = true WHERE id = %s",
+        (fila_id,),
     )
 
 
