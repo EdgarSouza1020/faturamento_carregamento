@@ -106,7 +106,7 @@ IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS"
 # Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
 # DATA (AAAA-MM-DD) com mais de N dias, tanto na PASTA_COMPARTILHADA (IMPRIMIR.pdf)
 # quanto na PASTA_TRABALHO (arquivos soltos). 0 desliga a limpeza.
-DIAS_RETENCAO_PASTAS = int(os.environ.get("DIAS_RETENCAO_PASTAS", "2"))
+DIAS_RETENCAO_PASTAS = int(os.environ.get("DIAS_RETENCAO_PASTAS", "1"))
 
 
 # Titulo da tela de login (descoberto via listar_janelas.py)
