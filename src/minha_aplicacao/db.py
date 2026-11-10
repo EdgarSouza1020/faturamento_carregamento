@@ -95,6 +95,31 @@ def marcar_ignorado_unidade_001(fila_id, placa):
     )
 
 
+def buscar_carregamentos_do_romaneio(fila_id):
+    """Carregamentos distintos (leitura_erp) desse romaneio."""
+    linhas = _executar(
+        "SELECT DISTINCT carregamento FROM leitura_erp WHERE fila_id = %s AND carregamento IS NOT NULL",
+        (fila_id,),
+        retornar=True,
+    )
+    return [str(linha["carregamento"]) for linha in linhas]
+
+
+def marcar_ignorado_carregamentos_lojas(fila_id, placa, motivo):
+    """Romaneio com mais de 1 carregamento e numero de lojas diferente do de
+    carregamentos: o robo nao faz nada. O romaneio sai da fila e o n8n manda
+    um e-mail avisando (notificado_ignorado = false) com o `motivo`."""
+    _executar(
+        """
+        UPDATE fila_romaneios
+        SET status_liberacao = 'ignorado_carregamentos_lojas', placa = %s, motivo_ignorado = %s,
+            notificado_ignorado = false, atualizado_em = now()
+        WHERE id = %s
+        """,
+        (placa, motivo, fila_id),
+    )
+
+
 def marcar_saiu_do_mha(fila_id):
     """O caminhao ja saiu da lista do MHA (processo feito na mao): nenhuma
     etapa seguinte deve mais tentar este romaneio."""

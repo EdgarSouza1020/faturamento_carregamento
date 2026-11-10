@@ -183,6 +183,23 @@ def etapa_verificar_liberacao(driver):
                     db.marcar_ignorado_unidade_001(fila_id, placa)
                     print(f"[liberacao] Romaneio {romaneio} (placa {placa}) e da unidade 001 - ignorado, nao e feito pelo robo")
                     continue
+                # Com mais de 1 carregamento, o romaneio precisa ter o MESMO
+                # numero de lojas (ex: 2 carregamentos = 2 lojas). Senao o robo
+                # nao faz nada e o faturamento e avisado por e-mail.
+                carregamentos = db.buscar_carregamentos_do_romaneio(fila_id)
+                if len(carregamentos) > 1:
+                    lojas = {
+                        codigo.lstrip("0") or "0"
+                        for codigo in automacao_mha.agentes_do_romaneio(driver, romaneio)
+                    }
+                    if len(lojas) != len(carregamentos):
+                        motivo = (
+                            f"Não realizado pelo robô porque são {len(carregamentos)} carregamentos "
+                            f"e {len(lojas)} loja(s) no romaneio"
+                        )
+                        db.marcar_ignorado_carregamentos_lojas(fila_id, placa, motivo)
+                        print(f"[liberacao] Romaneio {romaneio} (placa {placa}) ignorado: {motivo}")
+                        continue
                 db.marcar_liberado(fila_id, placa)
                 # Organizado por data (dia da liberacao) e depois por
                 # placa+romaneio - sem isso, vira uma unica pasta com
