@@ -151,6 +151,16 @@ def fechar_flex(app) -> None:
         print(f"[AVISO] Nao consegui fechar o Flex sozinho: {erro!r}")
 
 
+def flex_esta_vivo(app) -> bool:
+    """True se o processo do Flex ainda esta rodando. False se alguem fechou
+    o Flex (ou ele caiu sozinho) - o worker usa isso pra reabrir antes de
+    tentar faturar, sem gastar tentativa de nenhum carregamento."""
+    try:
+        return bool(app.is_process_running())
+    except Exception:
+        return False
+
+
 def reabrir_flex(app):
     """Fecha o Flex e abre de novo do zero (com login) - usar depois de um
     erro no meio do preenchimento de um carregamento, quando a tela pode

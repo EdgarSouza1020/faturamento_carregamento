@@ -49,14 +49,30 @@ def _garantir_instancia_unica():
 def main() -> None:
     _trava_instancia = _garantir_instancia_unica()
 
-    print("Abrindo o Flex e fazendo login...")
-    app = automacao_flex.abrir_flex()
-    automacao_flex.fazer_login(app)  # ja trata o aviso de e-mail/atualizacao
-
-    print(f"Worker FLEX de plantao - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
+    app = None
     try:
+        # Abertura inicial: se falhar (Flex lento, login errado de primeira...),
+        # tenta de novo em vez de o worker morrer e a maquina ficar parada.
+        while app is None:
+            print("Abrindo o Flex e fazendo login...")
+            try:
+                app = automacao_flex.abrir_flex()
+                automacao_flex.fazer_login(app)  # ja trata o aviso de e-mail/atualizacao
+            except Exception as erro:
+                print(f"[worker_flex] Nao consegui abrir/logar no Flex: {erro!r} - tento de novo em {INTERVALO_SEGUNDOS}s")
+                if app is not None:
+                    automacao_flex.fechar_flex(app)
+                app = None
+                time.sleep(INTERVALO_SEGUNDOS)
+
+        print(f"Worker FLEX de plantao - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
         while True:
             try:
+                # Alguem fechou o Flex (ou ele caiu)? Reabre antes de qualquer
+                # coisa, sem contar como falha de nenhum carregamento.
+                if not automacao_flex.flex_esta_vivo(app):
+                    print("[worker_flex] O Flex nao esta aberto (fechou ou caiu) - reabrindo...")
+                    app = automacao_flex.reabrir_flex(app)
                 app = executar_ciclo_flex(app)
             except Exception as erro:  # nao deixa o worker morrer por 1 erro
                 print(f"[worker_flex] Erro no ciclo: {erro!r}")
@@ -64,7 +80,8 @@ def main() -> None:
     except KeyboardInterrupt:
         print("Parando...")
     finally:
-        automacao_flex.fechar_flex(app)
+        if app is not None:
+            automacao_flex.fechar_flex(app)
 
 
 if __name__ == "__main__":
