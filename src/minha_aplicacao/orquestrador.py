@@ -64,7 +64,6 @@ MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
 # montado no ERP): quantas conferencias por carregamento antes de desistir.
 MAX_CONFERENCIAS_CARREGAMENTO = 5
 _conferencias_divergentes = {}
-_alertados_liberacao = set()  # fila_id ja avisados no log como "preso aguardando liberacao"
 
 # Quantas vezes o MHA refaz romaneio.pdf / vale_pallet.pdf quando o arquivo
 # some da pasta antes de montar o arquivo final (contador em memoria, por
@@ -74,6 +73,10 @@ MAX_REFAZER_DOCS_MHA = 3
 # Falhas seguidas (erro/pop-up do MHA) num mesmo romaneio antes de desistir.
 MAX_FALHAS_MHA = 6
 _falhas_mha: dict[int, int] = {}
+# Pop-up "Saida do deposito Liberado !" do MHA (aviso de sucesso): quantas vezes
+# por romaneio e ignorado antes de contar como falha.
+MAX_AVISOS_LIBERADO = 10
+_avisos_liberado: dict[int, int] = {}
 
 # Quantas falhas de MHA aconteceram no ciclo atual - o worker_mha usa isso pra
 # decidir se precisa refazer o login (ver pegar_e_zerar_falhas_do_ciclo).
@@ -146,6 +149,14 @@ def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
         if texto_alerta is None:
             # O proprio erro do Selenium costuma trazer o texto do pop-up.
             texto_alerta = getattr(erro, "alert_text", None) or str(erro)
+        if "liberado" in str(texto_alerta).lower():
+            # "Saida do deposito Liberado !" e um aviso de SUCESSO do proprio MHA,
+            # nao um erro: fecha o pop-up e tenta de novo no proximo ciclo, sem
+            # contar falha. So conta se se repetir demais (algo preso de verdade).
+            avisos = _avisos_liberado.get(info["id"], 0) + 1
+            _avisos_liberado[info["id"]] = avisos
+            if avisos <= MAX_AVISOS_LIBERADO:
+                return
         print(
             f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio} "
             f"(texto do alerta: {texto_alerta!r}) - fechei o pop-up"
@@ -225,10 +236,9 @@ def etapa_verificar_liberacao(driver):
                 db.definir_pasta_destino(fila_id, subcaminho)
                 print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")
             elif info["tentativas_liberacao"] >= MAX_TENTATIVAS_LIBERACAO:
-                # Avisa 1 vez por romaneio (nao a cada ciclo de 30s - enchia o log).
-                if fila_id not in _alertados_liberacao:
-                    _alertados_liberacao.add(fila_id)
-                    print(f"[liberacao] ALERTA: romaneio {romaneio} preso ha muito tempo aguardando liberacao")
+                # Ja esgotou as tentativas "rapidas": segue so conferindo, sem
+                # log (enchia). Passado o prazo, abandonar_pendentes_antigos tira da fila.
+                pass
             else:
                 db.incrementar_tentativa_liberacao(fila_id)
         except Exception as erro:

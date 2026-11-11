@@ -69,7 +69,7 @@ MAX_TENTATIVAS_FATURAMENTO = int(os.environ.get("MAX_TENTATIVAS_FATURAMENTO", "2
 # Tentativas SO da impressao (CTRL+I + salvar as notas em PDF) de um
 # carregamento que ja foi gravado. Cada tentativa que falha reabre o Flex e
 # refaz so a impressao (nunca o Gravar). Esgotadas, vai pra faturamento manual.
-MAX_TENTATIVAS_IMPRESSAO = int(os.environ.get("MAX_TENTATIVAS_IMPRESSAO", "3"))
+MAX_TENTATIVAS_IMPRESSAO = int(os.environ.get("MAX_TENTATIVAS_IMPRESSAO", "5"))
 
 # Como o Gravar espera o Flex "processar" (ver automacao_flex._esperar_aviso):
 #   "off"     - so o tempo fixo (comportamento antigo)
