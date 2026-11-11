@@ -70,6 +70,24 @@ def buscar_romaneios_aguardando_liberacao():
     )
 
 
+def abandonar_pendentes_antigos():
+    """Romaneio 'pendente' ha mais de config.PRAZO_PENDENTE_LIBERACAO_HORAS
+    (nunca foi liberado no MHA) sai da fila: vira 'saiu_do_mha'. Nao usa o
+    filtro _recente de proposito - tem que pegar tambem os bem antigos.
+    Devolve os romaneios abandonados."""
+    horas = float(config.PRAZO_PENDENTE_LIBERACAO_HORAS)
+    return _executar(
+        f"""
+        UPDATE fila_romaneios
+        SET status_liberacao = 'saiu_do_mha', atualizado_em = now()
+        WHERE status_liberacao = 'pendente'
+          AND criado_em < now() - interval '{horas} hours'
+        RETURNING id, romaneio
+        """,
+        retornar=True,
+    )
+
+
 def marcar_liberado(fila_id, placa):
     _executar(
         """

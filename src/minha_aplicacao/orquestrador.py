@@ -170,6 +170,13 @@ def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
 
 
 def etapa_verificar_liberacao(driver):
+    # Nunca liberado no MHA depois do prazo: sai da fila (1 linha de log so).
+    for abandonado in db.abandonar_pendentes_antigos():
+        print(
+            f"[liberacao] Romaneio {abandonado['romaneio']} nunca foi liberado no MHA em "
+            f"{config.PRAZO_PENDENTE_LIBERACAO_HORAS:g}h - abandonado (status saiu_do_mha)"
+        )
+
     for info in db.buscar_romaneios_aguardando_liberacao():
         fila_id, romaneio = info["id"], info["romaneio"]
         try:

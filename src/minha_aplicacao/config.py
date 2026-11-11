@@ -102,6 +102,12 @@ MAX_TENTATIVAS_LISTAGEM = int(os.environ.get("MAX_TENTATIVAS_LISTAGEM", "6"))
 # atualiza criado_em dele).
 IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS", "3"))
 
+# Romaneio que continua 'pendente' (nunca foi liberado no MHA) por mais de N
+# horas desde criado_em e abandonado: vira 'saiu_do_mha' (o mesmo status do
+# descarte manual, que painel e n8n ja tratam como "ignorar"). Sem aviso por
+# e-mail - e sobra de carregamento cancelado/antigo, nao falha do robo.
+PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_HORAS", "24"))
+
 
 # Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
 # DATA (AAAA-MM-DD) com mais de N dias, tanto na PASTA_COMPARTILHADA (IMPRIMIR.pdf)
