@@ -60,6 +60,7 @@ import db
 from pdf_utils import listagem_com_nota_fiscal, montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
+_alertados_liberacao = set()  # fila_id ja avisados no log como "preso aguardando liberacao"
 
 # Quantas vezes o MHA refaz romaneio.pdf / vale_pallet.pdf quando o arquivo
 # some da pasta antes de montar o arquivo final (contador em memoria, por
@@ -220,7 +221,10 @@ def etapa_verificar_liberacao(driver):
                 db.definir_pasta_destino(fila_id, subcaminho)
                 print(f"[liberacao] Romaneio {romaneio} liberado, placa {placa}")
             elif info["tentativas_liberacao"] >= MAX_TENTATIVAS_LIBERACAO:
-                print(f"[liberacao] ALERTA: romaneio {romaneio} preso ha muito tempo aguardando liberacao")
+                # Avisa 1 vez por romaneio (nao a cada ciclo de 30s - enchia o log).
+                if fila_id not in _alertados_liberacao:
+                    _alertados_liberacao.add(fila_id)
+                    print(f"[liberacao] ALERTA: romaneio {romaneio} preso ha muito tempo aguardando liberacao")
             else:
                 db.incrementar_tentativa_liberacao(fila_id)
         except Exception as erro:
