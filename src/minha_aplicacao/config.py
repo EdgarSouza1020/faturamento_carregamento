@@ -106,7 +106,7 @@ IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS"
 # horas desde criado_em e abandonado: vira 'saiu_do_mha' (o mesmo status do
 # descarte manual, que painel e n8n ja tratam como "ignorar"). Sem aviso por
 # e-mail - e sobra de carregamento cancelado/antigo, nao falha do robo.
-PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_HORAS", "12"))
+PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_HORAS", "6"))
 
 
 # Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
