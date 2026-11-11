@@ -385,13 +385,54 @@ def buscar_lojas_do_romaneio(fila_id):
 def buscar_pedidos_pendentes_de_faturamento(fila_id):
     return _executar(
         """
-        SELECT id, carregamento, pedido, unidade, especie, loja
+        SELECT id, carregamento, pedido, unidade, especie, loja, status_gravado
         FROM leitura_erp
         WHERE fila_id = %s AND status_faturamento = 'pendente' AND NOT precisa_manual AND faturar
         ORDER BY carregamento, pedido
         """,
         (fila_id,),
         retornar=True,
+    )
+
+
+def contar_pedidos_do_carregamento(carregamento) -> int:
+    """Todos os pedidos do carregamento no banco (inclusive tele-vendas)."""
+    linhas = _executar(
+        "SELECT count(*) AS total FROM leitura_erp WHERE carregamento = %s",
+        (str(carregamento),),
+        retornar=True,
+    )
+    return int(linhas[0]["total"])
+
+
+def marcar_pedidos_gravados(ids):
+    """Marca como gravados (nota gerada no Flex) SO os pedidos `ids` - os que o
+    robo conhecia quando mandou o Gravar. Pedido que entrou no banco depois
+    NAO foi faturado e nao pode ser marcado."""
+    _executar(
+        "UPDATE leitura_erp SET status_gravado = 'feito', atualizado_em = now() WHERE id = ANY(%s)",
+        (list(ids),),
+    )
+
+
+def marcar_pedidos_faturados(ids):
+    """Marca como faturados SO os pedidos `ids` (ver marcar_pedidos_gravados)."""
+    _executar(
+        "UPDATE leitura_erp SET status_faturamento = 'feito', atualizado_em = now() WHERE id = ANY(%s)",
+        (list(ids),),
+    )
+
+
+def marcar_pedidos_precisa_manual(ids, motivo):
+    """Pedidos que o robo NAO faturou (ex: chegaram no banco depois do Gravar):
+    ficam pendentes + precisa_manual, e o n8n avisa por e-mail com o `motivo`."""
+    _executar(
+        """
+        UPDATE leitura_erp
+        SET precisa_manual = true, motivo_manual = %s, notificado_manual = false, atualizado_em = now()
+        WHERE id = ANY(%s)
+        """,
+        (motivo, list(ids)),
     )
 
 

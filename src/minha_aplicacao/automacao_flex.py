@@ -432,7 +432,11 @@ def _garantir_sim_na_linha_atual(numero: int) -> None:
         raise RuntimeError(f"Linha {numero}: nao ficou 'Sim' depois do Enter")
 
 
-def marcar_todas_as_linhas(app, quantidade_esperada=None) -> int:
+class CarregamentoIncompleto(RuntimeError):
+    """A tabela do FLEX nao tem a mesma quantidade de linhas que o banco."""
+
+
+def marcar_todas_as_linhas(app, quantidade_esperada=None, quantidades_aceitas=None) -> int:
     """Garante "Sim" na coluna Gerar de TODAS as linhas da tabela.
 
     Pressupoe o cursor na 1ª linha, coluna Gerar (onde o cabecalho termina).
@@ -456,10 +460,17 @@ def marcar_todas_as_linhas(app, quantidade_esperada=None) -> int:
             raise RuntimeError(f"Mais de {LIMITE_DE_LINHAS} linhas na tabela - algo esta errado")
 
     print(f"A tabela tem {total} linha(s).")
-    if quantidade_esperada is not None and total != quantidade_esperada:
-        print(
-            f"ATENCAO: o banco tem {quantidade_esperada} pedido(s) neste carregamento "
-            f"e a tabela do FLEX tem {total}."
+    aceitas = set(quantidades_aceitas or ())
+    if quantidade_esperada is not None:
+        aceitas.add(quantidade_esperada)
+    if aceitas and total not in aceitas:
+        # Tabela do FLEX com quantidade diferente do banco: o carregamento ainda
+        # esta sendo carregado no ERP (o banco recebe os pedidos aos poucos).
+        # Gravar agora faturaria so uma parte (ja aconteceu: 9 de 18). Para
+        # ANTES do Gravar; o orquestrador espera e tenta de novo.
+        raise CarregamentoIncompleto(
+            f"A tabela do FLEX tem {total} linha(s) e o banco tem {quantidade_esperada} pedido(s) "
+            "neste carregamento - nao gravo ate as duas baterem"
         )
 
     print("Releitura final, de baixo pra cima...")
@@ -519,7 +530,7 @@ def faturar(app, loja, carregamento, quantidade_esperada=None, pasta_destino=Non
         return _imprimir_documentos(app, carregamento, _pasta_ou_padrao(pasta_destino, carregamento), quantidade_esperada)
 
 
-def _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada) -> None:
+def _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada, quantidades_aceitas=None) -> None:
     num_documento = config.documento_por_loja(loja)
     print("Abre tela de documento")
     _esperar(4)
@@ -564,7 +575,7 @@ def _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esp
     else:
         raise ValueError(f"Documento {num_documento} sem sequencia de teclas definida")
 
-    marcar_todas_as_linhas(app, quantidade_esperada)
+    marcar_todas_as_linhas(app, quantidade_esperada, quantidades_aceitas)
     capturar_checkpoint(app, f"cabecalho_{carregamento}")
 
 
@@ -584,7 +595,7 @@ def _pasta_ou_padrao(pasta_destino, carregamento) -> Path:
     return Path(pasta_destino)
 
 
-def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> None:
+def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None, quantidades_aceitas=None) -> None:
     """So PREENCHE o cabecalho e GRAVA (gera a nota fiscal de verdade) -
     nao imprime (ver imprimir_carregamento).
 
@@ -594,7 +605,7 @@ def gravar_carregamento(app, loja, carregamento, quantidade_esperada=None) -> No
     Flex, a recuperacao pula direto pra imprimir de novo, sem repetir o
     Gravar (evita gerar a mesma nota fiscal 2x)."""
     with TravaAutomacaoDesktop():
-        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada)
+        _preencher_cabecalho_e_marcar_linhas(app, loja, carregamento, quantidade_esperada, quantidades_aceitas)
         _confirmar_e_gravar(app, carregamento)
 
 

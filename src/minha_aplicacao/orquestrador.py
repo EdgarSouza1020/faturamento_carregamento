@@ -60,6 +60,10 @@ import db
 from pdf_utils import listagem_com_nota_fiscal, montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
+# Banco e FLEX com quantidade de pedidos diferente (carregamento ainda sendo
+# montado no ERP): quantas conferencias por carregamento antes de desistir.
+MAX_CONFERENCIAS_CARREGAMENTO = 5
+_conferencias_divergentes = {}
 _alertados_liberacao = set()  # fila_id ja avisados no log como "preso aguardando liberacao"
 
 # Quantas vezes o MHA refaz romaneio.pdf / vale_pallet.pdf quando o arquivo
@@ -288,6 +292,21 @@ def _imprimir_com_tentativas(app, carregamento, pasta, quantidade_esperada):
     return app, False
 
 
+def _pedidos_fora_do_gravar(carregamento, pedidos):
+    """Pedidos que entraram no banco depois do Gravar (carregamento ainda sendo
+    carregado no ERP): o robo NAO os faturou. Ficam pendentes + manual, e o
+    faturamento e avisado por e-mail."""
+    db.marcar_pedidos_precisa_manual(
+        [p["id"] for p in pedidos],
+        f"{len(pedidos)} pedido(s) do carregamento {carregamento} chegaram depois que o robo ja tinha "
+        "faturado o resto. Faturar esses pedidos manualmente.",
+    )
+    print(
+        f"[flex] Carregamento {carregamento}: {len(pedidos)} pedido(s) chegaram depois do Gravar - "
+        "nao faturados, marcados pra faturar MANUALMENTE"
+    )
+
+
 def etapa_faturar(app):
     """Retorna o `app` do Flex a usar daqui pra frente - normalmente o
     mesmo que foi passado, mas pode ser um NOVO objeto se algum carregamento
@@ -312,12 +331,27 @@ def etapa_faturar(app):
                 # numa recuperacao apos erro na impressao: sem essa checagem,
                 # reabrir o Flex e tentar de novo geraria a mesma nota fiscal
                 # 2x (o Gravar ja tinha dado certo, so a impressao falhou).
-                if not db.carregamento_esta_gravado(carregamento):
-                    automacao_flex.gravar_carregamento(app, loja, carregamento, len(pedidos_do_carregamento))
-                    db.marcar_carregamento_gravado(carregamento)
-                app, impresso = _imprimir_com_tentativas(
-                    app, carregamento, _pasta_local(info), len(pedidos_do_carregamento)
-                )
+                ja_gravado = db.carregamento_esta_gravado(carregamento)
+                if ja_gravado:
+                    # Recuperacao: so valem os pedidos que o Gravar JA cobriu.
+                    # Pedido que chegou no banco depois nao foi faturado.
+                    novos = [p for p in pedidos_do_carregamento if p["status_gravado"] != "feito"]
+                    pedidos_do_carregamento = [p for p in pedidos_do_carregamento if p["status_gravado"] == "feito"]
+                    if novos:
+                        _pedidos_fora_do_gravar(carregamento, novos)
+                ids = [p["id"] for p in pedidos_do_carregamento]
+                if not ids:
+                    continue
+                if not ja_gravado:
+                    # O FLEX so vale se a tabela tiver a mesma quantidade de linhas
+                    # que o banco (senao o carregamento ainda esta sendo carregado
+                    # no ERP e o Gravar faturaria so uma parte).
+                    automacao_flex.gravar_carregamento(
+                        app, loja, carregamento, len(ids),
+                        quantidades_aceitas=(len(ids), db.contar_pedidos_do_carregamento(carregamento)),
+                    )
+                    db.marcar_pedidos_gravados(ids)
+                app, impresso = _imprimir_com_tentativas(app, carregamento, _pasta_local(info), len(ids))
                 if not impresso:
                     # A nota JA foi gerada no Flex (o Gravar deu certo) - so a
                     # impressao nao saiu. Nao adianta repetir mais: o
@@ -328,8 +362,41 @@ def etapa_faturar(app):
                         f"{config.MAX_TENTATIVAS_IMPRESSAO}x - marcado pra faturar MANUALMENTE, seguindo pro proximo"
                     )
                     continue
-                db.marcar_pedidos_do_carregamento_faturados(carregamento)
-                print(f"[flex] Carregamento {carregamento} faturado ({len(pedidos_do_carregamento)} pedido(s))")
+                db.marcar_pedidos_faturados(ids)
+                _conferencias_divergentes.pop(carregamento, None)
+                print(f"[flex] Carregamento {carregamento} faturado ({len(ids)} pedido(s))")
+                # Pedido que entrou no banco ENQUANTO o robo faturava (cerca de
+                # minutos) nao foi faturado: nao pode ficar como 'feito'.
+                atrasados = [
+                    p for p in db.buscar_pedidos_pendentes_de_faturamento(info["id"])
+                    if p["carregamento"] == carregamento and p["id"] not in ids
+                ]
+                if atrasados:
+                    _pedidos_fora_do_gravar(carregamento, atrasados)
+            except automacao_flex.CarregamentoIncompleto as erro:
+                # Banco e FLEX divergem (o ERP ainda esta montando o carregamento):
+                # NAO grava. Fecha e reabre o FLEX, e no proximo ciclo o banco e
+                # consultado de novo. Depois de MAX_CONFERENCIAS_CARREGAMENTO
+                # divergencias seguidas, manda pro faturamento fazer na mao.
+                conferencias = _conferencias_divergentes.get(carregamento, 0) + 1
+                _conferencias_divergentes[carregamento] = conferencias
+                if conferencias >= MAX_CONFERENCIAS_CARREGAMENTO:
+                    db.marcar_pedidos_precisa_manual(
+                        [p["id"] for p in pedidos_do_carregamento],
+                        f"O robo nao faturou: banco e FLEX continuaram com quantidades diferentes apos "
+                        f"{conferencias} conferencias ({erro}). Faturar manualmente.",
+                    )
+                    _conferencias_divergentes.pop(carregamento, None)
+                    print(
+                        f"[flex] Carregamento {carregamento}: {erro} - divergente apos {conferencias} "
+                        "conferencias, nao faturado, marcado pra faturar MANUALMENTE"
+                    )
+                else:
+                    print(
+                        f"[flex] Carregamento {carregamento}: {erro} - fecho o FLEX e confiro de novo "
+                        f"({conferencias}/{MAX_CONFERENCIAS_CARREGAMENTO})"
+                    )
+                app = automacao_flex.reabrir_flex(app)
             except Exception as erro:
                 falhas = db.registrar_falha_faturamento(carregamento)
                 if falhas >= config.MAX_TENTATIVAS_FATURAMENTO:
