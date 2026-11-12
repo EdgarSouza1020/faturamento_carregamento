@@ -158,7 +158,17 @@ PASTA_COMPARTILHADA = os.environ.get("PASTA_COMPARTILHADA", r"\\servidor\compart
 # PASTA_COMPARTILHADA. Nao precisa existir de antemao: e criada sozinha
 # na hora (mkdir) - se alguem apagar a pasta inteira, ela volta a nascer
 # sozinha no proximo romaneio que passar por ali.
-PASTA_TRABALHO = Path(PASTA_COMPARTILHADA) / "pasta_auxiliar"
+# Fica NA MESMA PASTA-MAE da compartilhada, mas fora dela: se a compartilhada e
+# ...\Faturamento\imprimir_carregamento, a de trabalho e ...\Faturamento\edgar\pasta_auxiliar
+# (assim nao se mistura com o que quem imprime enxerga). Funciona igual no
+# Windows (X:\...) e no Linux (/DKR/.../Faturamento/...).
+PASTA_TRABALHO = Path(PASTA_COMPARTILHADA).parent / "edgar" / "pasta_auxiliar"
+try:
+    # Garante que o caminho inteiro exista (mkdir -p): se alguem apagar a pasta,
+    # ou na primeira vez, ela e recriada em vez de quebrar o codigo.
+    PASTA_TRABALHO.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass  # compartilhada fora do ar agora: cada etapa tenta criar de novo na hora de salvar
 
 
 # =========================================================================
@@ -207,7 +217,8 @@ UNIDADES_DOC_8050 = [
     "018",
     "019",
     "020",
-    "021"
+    "021",
+    "022"
 ]
 
 

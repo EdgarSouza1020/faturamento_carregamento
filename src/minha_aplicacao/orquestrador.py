@@ -69,6 +69,7 @@ _conferencias_divergentes = {}
 # some da pasta antes de montar o arquivo final (contador em memoria, por
 # romaneio - zera se o worker_mha reiniciar).
 MAX_REFAZER_DOCS_MHA = 3
+COPIAS_ROMANEIO_POR_LOJA = 3  # copias do romaneio.pdf no IMPRIMIR.pdf, por loja
 
 # Falhas seguidas (erro/pop-up do MHA) num mesmo romaneio antes de desistir.
 MAX_FALHAS_MHA = 6
@@ -538,7 +539,11 @@ def _montar_arquivo_final_do_romaneio(info):
         return
 
     arquivos_e_copias = [(nf, 1) for nf in notas_pdf]
-    arquivos_e_copias.append((pasta / "romaneio.pdf", 3))
+    # 3 romaneios POR LOJA: 2 lojas = 6, 3 lojas = 9 (as lojas sao as mesmas da
+    # listagem - ver etapa_listagem).
+    lojas = {str(loja).strip().zfill(3) for loja in db.buscar_lojas_do_romaneio(info["id"])}
+    copias_romaneio = COPIAS_ROMANEIO_POR_LOJA * max(1, len(lojas))
+    arquivos_e_copias.append((pasta / "romaneio.pdf", copias_romaneio))
     if not sem_vale:
         arquivos_e_copias.append((pasta / "vale_pallet.pdf", 1))
     arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]

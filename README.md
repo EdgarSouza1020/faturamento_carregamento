@@ -127,7 +127,7 @@ Fica na raiz do projeto. Principais variáveis:
 | `LOGIN_FLEX`, `SENHA_FLEX` | Login do robô no FLEX |
 | `SSH_HOST`, `SSH_USER`, `SSH_PASSWORD`, `DB_*` | Túnel SSH + acesso ao Postgres de controle |
 | `PASTA_COMPARTILHADA` | Pasta **pública** — onde quem for imprimir olha. Só recebe o `IMPRIMIR.pdf` final de cada romaneio, organizado em `<data>/<placa>_<romaneio>/`. Precisa ser uma pasta de rede visível tanto pelo worker do MHA quanto pelo do FLEX |
-| `PASTA_TRABALHO` | Calculada automaticamente (`PASTA_COMPARTILHADA/pasta_auxiliar`, não é variável de `.env`) — onde os arquivos **soltos** de cada romaneio (romaneio.pdf, vale_pallet.pdf, listagem_\*.pdf, nf_\*.pdf) ficam enquanto ele é processado. Fica "escondida" dentro da mesma pasta de rede, fora de onde quem for imprimir costuma olhar |
+| `PASTA_TRABALHO` | Calculada automaticamente (`<pasta-mãe da PASTA_COMPARTILHADA>/edgar/pasta_auxiliar`, não é variável de `.env`; ex: `X:\Central de Negocios\Faturamento\edgar\pasta_auxiliar`) — onde os arquivos **soltos** de cada romaneio (romaneio.pdf, vale_pallet.pdf, listagem_\*.pdf, nf_\*.pdf) ficam enquanto ele é processado. Fica fora da pasta de quem imprime. O caminho inteiro é criado com `mkdir(parents=True)` se não existir |
 | `HEADLESS` | `true`/`false` — Chrome visível ou não (MHA) |
 | `FATOR_ESPERA` | Multiplica todos os tempos de espera do FLEX — ajustar por máquina |
 | `CONFIRMAR_ANTES_DE_GRAVAR` | `true` (padrão) pausa e pede Enter antes de Gravar no FLEX. Mudar pra `false` só quando estiver confiante o suficiente pra rodar sem ninguém olhando |
