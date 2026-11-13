@@ -262,6 +262,32 @@ def buscar_romaneios_prontos_para_faturar():
     )
 
 
+def existe_trabalho_do_flex_pendente():
+    """True se ainda ha romaneio recebido que vai precisar do FLEX: ainda
+    aguardando liberacao no MHA, ou liberado com nota por faturar. Usado pelo
+    worker_flex pra, depois do fim do horario de recebimento, so encerrar
+    quando tudo que ja entrou tiver sido faturado."""
+    linhas = _executar(
+        f"""
+        SELECT 1
+        FROM fila_romaneios f
+        WHERE {_recente('f')}
+          AND f.status_liberacao IN ('pendente', 'liberado')
+          AND NOT EXISTS (SELECT 1 FROM leitura_erp m WHERE m.fila_id = f.id AND m.precisa_manual)
+          AND (
+              f.status_liberacao = 'pendente'
+              OR EXISTS (
+                  SELECT 1 FROM leitura_erp p
+                  WHERE p.fila_id = f.id AND p.faturar AND p.status_faturamento <> 'feito'
+              )
+          )
+        LIMIT 1
+        """,
+        retornar=True,
+    )
+    return bool(linhas)
+
+
 def buscar_romaneios_prontos_para_listagem():
     """Romaneios com TODOS os pedidos ja faturados, mas listagem ainda pendente.
     Pedidos de tele-vendas (faturar = false) nao contam: o robo nunca fatura eles."""

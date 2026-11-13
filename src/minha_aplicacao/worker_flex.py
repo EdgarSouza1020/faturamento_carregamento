@@ -19,12 +19,15 @@ Uso:
 """
 import sys
 import time
+from datetime import datetime, time as hora
 
 import win32api
 import win32event
 import winerror
 
 import automacao_flex
+import config
+import db
 from orquestrador import executar_ciclo_flex
 
 INTERVALO_SEGUNDOS = 30
@@ -46,8 +49,23 @@ def _garantir_instancia_unica():
     return handle  # precisa ficar viva ate o processo terminar - nao fechar
 
 
+def _fora_do_expediente() -> bool:
+    """True depois do horario de fim (ou no domingo), se RESPEITAR_HORARIO."""
+    if not config.RESPEITAR_HORARIO:
+        return False
+    agora = datetime.now()
+    dia = agora.weekday()  # 0 = segunda ... 5 = sabado, 6 = domingo
+    if dia == 6:
+        return True
+    h, m = map(int, (config.HORA_FIM_SABADO if dia == 5 else config.HORA_FIM_SEMANA).split(":"))
+    return agora.time() >= hora(h, m)
+
+
 def main() -> None:
     _trava_instancia = _garantir_instancia_unica()
+    if _fora_do_expediente():
+        print("Fora do expediente - nao vou abrir o Flex. Saindo.")
+        return
 
     app = None
     try:
@@ -68,6 +86,12 @@ def main() -> None:
         print(f"Worker FLEX de plantao - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
         while True:
             try:
+                # Passou do horario de recebimento: o n8n nao traz mais nada
+                # novo, entao so termina o que ja entrou (inclusive o que ainda
+                # espera liberacao no MHA) e encerra quando nao sobrar nada.
+                if _fora_do_expediente() and not db.existe_trabalho_do_flex_pendente():
+                    print("[worker_flex] Fora do horario e nada mais pendente pro FLEX - encerrando.")
+                    break
                 # Alguem fechou o Flex (ou ele caiu)? Reabre antes de qualquer
                 # coisa, sem contar como falha de nenhum carregamento.
                 if not automacao_flex.flex_esta_vivo(app):

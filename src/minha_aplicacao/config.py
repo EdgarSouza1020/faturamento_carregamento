@@ -115,6 +115,17 @@ PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_
 DIAS_RETENCAO_PASTAS = int(os.environ.get("DIAS_RETENCAO_PASTAS", "1"))
 
 
+# Horario de RECEBIMENTO (so vale se RESPEITAR_HORARIO=true no .env da maquina
+# do FLEX; desligado por padrao pra nao atrapalhar testes fora do horario).
+# O n8n so traz romaneio novo dentro desse horario. Passou do fim, o
+# worker_flex nao fica esperando mais nada: termina tudo que ja entrou
+# (inclusive o que ainda espera liberacao no MHA) e so entao encerra sozinho,
+# fechando o Flex. Domingo nao trabalha. Quem LIGA e o Agendador de Tarefas.
+RESPEITAR_HORARIO = os.environ.get("RESPEITAR_HORARIO", "false").strip().lower() in ("1", "true", "yes")
+HORA_FIM_SEMANA = os.environ.get("HORA_FIM_SEMANA", "22:00")   # fim do recebimento, seg a sex
+HORA_FIM_SABADO = os.environ.get("HORA_FIM_SABADO", "15:00")  # fim do recebimento, sabado
+
+
 # Titulo da tela de login (descoberto via listar_janelas.py)
 TITULO_TELA_LOGIN = "Usuário e Senha De Acesso"
 
