@@ -13,7 +13,7 @@ $acao   = New-ScheduledTaskAction -Execute (Join-Path $raiz "iniciar_worker_flex
 $semana = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 05:55
 $sabado = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Saturday -At 04:55
 $config = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 22) `
-            -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable:$false
+            -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 $quem   = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive
 Register-ScheduledTask -TaskName "Worker FLEX" -Action $acao -Trigger $semana,$sabado `
     -Settings $config -Principal $quem -Force
