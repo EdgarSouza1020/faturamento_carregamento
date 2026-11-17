@@ -509,15 +509,19 @@ def registrar_falha_faturamento(carregamento) -> int:
     return max(linha["tentativas_faturamento"] for linha in linhas)
 
 
-def marcar_carregamento_precisa_manual(carregamento):
+def marcar_carregamento_precisa_manual(carregamento, motivo=None):
     """Desiste desse carregamento: o worker para de tentar e segue pro proximo
     da fila. O status_faturamento continua 'pendente' de proposito - assim a
     listagem/arquivo final/portaria desse romaneio tambem NAO andam sozinhas
     (o faturamento termina tudo na mao). O n8n avisa por e-mail quem esta com
-    precisa_manual = true e notificado_manual = false."""
+    precisa_manual = true e notificado_manual = false.
+
+    `motivo` (aparece no e-mail e fica em leitura_erp.motivo_manual) diz por que o
+    robo desistiu."""
     _executar(
-        "UPDATE leitura_erp SET precisa_manual = true, atualizado_em = now() WHERE carregamento = %s",
-        (str(carregamento),),
+        "UPDATE leitura_erp SET precisa_manual = true, motivo_manual = COALESCE(%s, motivo_manual), "
+        "atualizado_em = now() WHERE carregamento = %s",
+        (motivo, str(carregamento)),
     )
 
 

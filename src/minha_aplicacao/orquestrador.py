@@ -379,7 +379,11 @@ def etapa_faturar(app):
                     # A nota JA foi gerada no Flex (o Gravar deu certo) - so a
                     # impressao nao saiu. Nao adianta repetir mais: o
                     # faturamento imprime na mao.
-                    db.marcar_carregamento_precisa_manual(carregamento)
+                    db.marcar_carregamento_precisa_manual(
+                        carregamento,
+                        f"A nota do carregamento {carregamento} JA foi gerada no FLEX, mas a impressao (CTRL+I) "
+                        f"falhou {config.MAX_TENTATIVAS_IMPRESSAO}x. Imprimir/salvar os PDFs manualmente.",
+                    )
                     print(
                         f"[flex] Carregamento {carregamento}: impressao falhou "
                         f"{config.MAX_TENTATIVAS_IMPRESSAO}x - marcado pra faturar MANUALMENTE, seguindo pro proximo"
@@ -423,7 +427,12 @@ def etapa_faturar(app):
             except Exception as erro:
                 falhas = db.registrar_falha_faturamento(carregamento)
                 if falhas >= config.MAX_TENTATIVAS_FATURAMENTO:
-                    db.marcar_carregamento_precisa_manual(carregamento)
+                    db.marcar_carregamento_precisa_manual(
+                        carregamento,
+                        f"Erro no FLEX no carregamento {carregamento} ({falhas} tentativas). "
+                        f"Ultimo erro: {str(erro)[:300] or type(erro).__name__}. "
+                        "Conferir no FLEX se a nota ja foi gerada antes de faturar.",
+                    )
                     print(
                         f"[flex] ERRO no carregamento {carregamento}: {erro!r} - {falhas} falha(s), "
                         "desisti: marcado pra faturar MANUALMENTE, seguindo pro proximo"
