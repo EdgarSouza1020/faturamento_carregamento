@@ -162,6 +162,11 @@ def consultar_veiculo_por_romaneio(driver: WebDriver, romaneio: str) -> dict | N
 
     linhas = driver.find_elements(By.CSS_SELECTOR, f"#{TABELA_VEICULOS} tr")
     cabecalho = [_normalizar(c.text) for c in linhas[0].find_elements(By.TAG_NAME, "th")]
+    if not {"placa", "status", "romaneio"} <= set(cabecalho):
+        # A tabela existe mas sem o cabecalho de veiculos: e a tela "sem registros"
+        # (nenhum caminhao na lista, comum a noite). Nao e erro - o romaneio
+        # simplesmente ainda nao aparece. (Antes isso virava ValueError em loop.)
+        return None
     col_placa = cabecalho.index("placa")
     col_status = cabecalho.index("status")
     col_romaneio = cabecalho.index("romaneio")

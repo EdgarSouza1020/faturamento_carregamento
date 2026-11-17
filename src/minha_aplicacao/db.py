@@ -27,6 +27,7 @@ def _conexao():
             dbname=config.DB_NAME,
             user=config.DB_USER,
             password=config.DB_PASSWORD,
+            connect_timeout=20,  # sem isso, um tunel "morto" pode travar o worker pra sempre
         )
         try:
             yield conexao
@@ -64,6 +65,9 @@ def buscar_romaneios_aguardando_liberacao():
         SELECT id, romaneio, tentativas_liberacao
         FROM fila_romaneios
         WHERE status_liberacao = 'pendente' AND {_recente()}
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
+          )
         ORDER BY criado_em
         """,
         retornar=True,

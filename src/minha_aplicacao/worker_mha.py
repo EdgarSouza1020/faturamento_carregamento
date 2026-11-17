@@ -12,6 +12,8 @@ Uso:
 
 Pra descartar um romaneio cancelado, ver descartar.py.
 """
+import os
+import threading
 import time
 
 import automacao_mha
@@ -23,7 +25,24 @@ CICLOS_COM_FALHA_PARA_RELOGIN = 3
 INTERVALO_LIMPEZA_SEGUNDOS = 6 * 3600  # limpeza das pastas antigas (limpeza.py)
 
 
+LIMITE_TRAVADO_SEGUNDOS = 30 * 60  # sem fechar um ciclo por tanto tempo = travado
+_ultimo_sinal_de_vida = time.time()
+
+
+def _vigia_de_travamento() -> None:
+    """Se o worker parar de rodar ciclos (travou em algo - Chrome, tunel SSH,
+    banco - sem dar erro), derruba o processo. O Docker (--restart unless-stopped)
+    sobe o container de novo sozinho, sem ninguem precisar reiniciar na mao."""
+    while True:
+        time.sleep(60)
+        parado = time.time() - _ultimo_sinal_de_vida
+        if parado > LIMITE_TRAVADO_SEGUNDOS:
+            print(f"[worker_mha] TRAVADO ha {parado / 60:.0f} min sem concluir um ciclo - reiniciando o processo", flush=True)
+            os._exit(1)
+
+
 def main() -> None:
+    threading.Thread(target=_vigia_de_travamento, daemon=True).start()
     print("Abrindo o Chrome e fazendo login no MHA...")
     driver = automacao_mha.criar_driver()
     automacao_mha.fazer_login(driver)
@@ -31,8 +50,10 @@ def main() -> None:
     print(f"Worker MHA rodando - verificando o banco a cada {INTERVALO_SEGUNDOS}s. Ctrl+C para parar.")
     ciclos_com_falha = 0
     proxima_limpeza = 0.0
+    global _ultimo_sinal_de_vida
     try:
         while True:
+            _ultimo_sinal_de_vida = time.time()
             if time.time() >= proxima_limpeza:
                 limpar_pastas_antigas()
                 proxima_limpeza = time.time() + INTERVALO_LIMPEZA_SEGUNDOS
