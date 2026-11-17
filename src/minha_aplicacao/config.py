@@ -108,6 +108,12 @@ IDADE_MAXIMA_ROMANEIO_HORAS = float(os.environ.get("IDADE_MAXIMA_ROMANEIO_HORAS"
 # e-mail - e sobra de carregamento cancelado/antigo, nao falha do robo.
 PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_HORAS", "6"))
 
+# Romaneio com MAIS carregamentos que isso nao e feito pelo robo (cada
+# carregamento e faturado individualmente no FLEX - com dezenas, e inviavel). O
+# romaneio e ignorado logo na verificacao de liberacao e o faturamento e avisado
+# por e-mail pra fazer na mao.
+MAX_CARREGAMENTOS_POR_ROMANEIO = int(os.environ.get("MAX_CARREGAMENTOS_POR_ROMANEIO", "3"))
+
 
 # Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
 # DATA (AAAA-MM-DD) com mais de N dias, tanto na PASTA_COMPARTILHADA (IMPRIMIR.pdf)

@@ -12,9 +12,14 @@ $raiz   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $acao   = New-ScheduledTaskAction -Execute (Join-Path $raiz "iniciar_worker_flex.bat") -WorkingDirectory $raiz
 $semana = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 05:55
 $sabado = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Saturday -At 04:55
+# Tambem inicia ao fazer login (ex: depois de reiniciar a maquina no meio do
+# expediente) - 1 min de espera pra area de trabalho e as unidades de rede
+# carregarem. Fora do horario o worker se encerra sozinho, entao e seguro.
+$login  = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$login.Delay = "PT1M"
 $config = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 22) `
             -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 $quem   = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive
-Register-ScheduledTask -TaskName "Worker FLEX" -Action $acao -Trigger $semana,$sabado `
+Register-ScheduledTask -TaskName "Worker FLEX" -Action $acao -Trigger $semana,$sabado,$login `
     -Settings $config -Principal $quem -Force
 Write-Host "Tarefa 'Worker FLEX' criada. Teste agora com: Start-ScheduledTask -TaskName 'Worker FLEX'"

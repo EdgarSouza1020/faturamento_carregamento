@@ -197,6 +197,18 @@ def etapa_verificar_liberacao(driver):
     for info in db.buscar_romaneios_aguardando_liberacao():
         fila_id, romaneio = info["id"], info["romaneio"]
         try:
+            # PRIMEIRA coisa, antes de qualquer consulta ao MHA: romaneio com
+            # carregamentos demais nao e feito pelo robo (so olha o banco, rapido).
+            qtd_carregamentos = len(db.buscar_carregamentos_do_romaneio(fila_id))
+            if qtd_carregamentos > config.MAX_CARREGAMENTOS_POR_ROMANEIO:
+                motivo = (
+                    f"Não realizado pelo robô porque o romaneio tem {qtd_carregamentos} carregamentos "
+                    f"(o máximo é {config.MAX_CARREGAMENTOS_POR_ROMANEIO})"
+                )
+                db.marcar_ignorado_carregamentos_lojas(fila_id, None, motivo)
+                print(f"[liberacao] Romaneio {romaneio} ignorado: {motivo}")
+                continue
+
             placa = automacao_mha.verificar_liberacao_e_pegar_placa(driver, romaneio)
 
             if placa:
