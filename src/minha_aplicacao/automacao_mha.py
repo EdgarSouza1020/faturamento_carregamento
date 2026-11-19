@@ -103,6 +103,26 @@ def fazer_login(driver: WebDriver) -> None:
         raise
 
 
+def mha_no_ar() -> bool:
+    """False se o site do MHA esta fora do ar (sem resposta ou erro 5xx).
+    Qualquer outra resposta HTTP conta como 'no ar'. Certificado nao e conferido
+    - aqui so interessa saber se o servidor responde."""
+    import ssl
+    import urllib.error
+    import urllib.request
+
+    contexto = ssl.create_default_context()
+    contexto.check_hostname = False
+    contexto.verify_mode = ssl.CERT_NONE
+    try:
+        urllib.request.urlopen(URL_LOGIN, timeout=15, context=contexto)
+        return True
+    except urllib.error.HTTPError as erro:
+        return erro.code < 500
+    except Exception:
+        return False
+
+
 def sessao_ativa(driver: WebDriver) -> bool:
     """True se o MHA ainda responde logado (consegue abrir uma tela do menu).
     Sessao expirada/Chrome travado = False. Tambem serve de 'keep-alive': mexer

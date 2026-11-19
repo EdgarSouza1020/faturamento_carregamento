@@ -54,11 +54,27 @@ def main() -> None:
     proxima_limpeza = 0.0
     global _ultimo_sinal_de_vida
     # 1a checagem so daqui a 5 min: logo apos o login o MHA ainda esta logando.
+    mha_fora = False
     proxima_checagem_sessao = time.time() + CHECAGEM_SESSAO_SEGUNDOS
     proximo_relogin_forcado = time.time() + RELOGIN_FORCADO_SEGUNDOS
     try:
         while True:
             _ultimo_sinal_de_vida = time.time()
+
+            # MHA fora do ar: nao roda o ciclo. Senao cada ciclo conta como falha
+            # dos romaneios e, em ~3 min, eles viram "faturar manualmente" sem
+            # culpa. Quando o site volta, a sessao antiga morreu: refaz o login.
+            if not automacao_mha.mha_no_ar():
+                if not mha_fora:
+                    print("[worker_mha] MHA FORA DO AR - ciclos pausados ate o site voltar (nenhum romaneio e penalizado)")
+                    mha_fora = True
+                time.sleep(INTERVALO_SEGUNDOS)
+                continue
+            if mha_fora:
+                print("[worker_mha] MHA voltou ao ar - refazendo o login...")
+                mha_fora = False
+                proxima_checagem_sessao = 0.0
+                proximo_relogin_forcado = 0.0
 
             # A sessao do MHA expira por inatividade (principalmente de noite) e
             # o robo so ia perceber quando chegasse um romaneio. Entao: a cada
@@ -68,7 +84,7 @@ def main() -> None:
                 proxima_checagem_sessao = time.time() + CHECAGEM_SESSAO_SEGUNDOS
                 forcado = time.time() >= proximo_relogin_forcado
                 if forcado or not automacao_mha.sessao_ativa(driver):
-                    print("[worker_mha] " + ("Renovando o login (rotina de 1h)..." if forcado else "Sessao do MHA caiu - refazendo o login..."))
+                    print("[worker_mha] " + ("Renovando o login..." if forcado else "Sessao do MHA caiu - refazendo o login..."))
                     try:
                         driver.quit()
                     except Exception:
