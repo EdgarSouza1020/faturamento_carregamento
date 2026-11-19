@@ -53,7 +53,8 @@ def main() -> None:
     ciclos_com_falha = 0
     proxima_limpeza = 0.0
     global _ultimo_sinal_de_vida
-    proxima_checagem_sessao = 0.0
+    # 1a checagem so daqui a 5 min: logo apos o login o MHA ainda esta logando.
+    proxima_checagem_sessao = time.time() + CHECAGEM_SESSAO_SEGUNDOS
     proximo_relogin_forcado = time.time() + RELOGIN_FORCADO_SEGUNDOS
     try:
         while True:
