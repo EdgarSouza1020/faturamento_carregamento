@@ -103,6 +103,17 @@ def fazer_login(driver: WebDriver) -> None:
         raise
 
 
+def sessao_ativa(driver: WebDriver) -> bool:
+    """True se o MHA ainda responde logado (consegue abrir uma tela do menu).
+    Sessao expirada/Chrome travado = False. Tambem serve de 'keep-alive': mexer
+    no MHA de tempos em tempos evita o timeout por inatividade da sessao."""
+    try:
+        abrir_tela(driver, PAGINA_ROMANEIO_SAIDA)
+        return True
+    except Exception:
+        return False
+
+
 PAGINA_ROMANEIO_SAIDA = "frmRomaneioSaida.aspx?Titulo=Romaneio de Saída por Agente"
 TABELA_VEICULOS = "VeiculoControleGridView"
 STATUS_SAIDA_LIBERADA = "saida liberada"

@@ -25,6 +25,8 @@ CICLOS_COM_FALHA_PARA_RELOGIN = 3
 INTERVALO_LIMPEZA_SEGUNDOS = 6 * 3600  # limpeza das pastas antigas (limpeza.py)
 
 
+CHECAGEM_SESSAO_SEGUNDOS = 5 * 60      # confere (e mantem viva) a sessao do MHA
+RELOGIN_FORCADO_SEGUNDOS = 60 * 60     # refaz o login do zero a cada 1h
 LIMITE_TRAVADO_SEGUNDOS = 30 * 60  # sem fechar um ciclo por tanto tempo = travado
 _ultimo_sinal_de_vida = time.time()
 
@@ -51,9 +53,36 @@ def main() -> None:
     ciclos_com_falha = 0
     proxima_limpeza = 0.0
     global _ultimo_sinal_de_vida
+    proxima_checagem_sessao = 0.0
+    proximo_relogin_forcado = time.time() + RELOGIN_FORCADO_SEGUNDOS
     try:
         while True:
             _ultimo_sinal_de_vida = time.time()
+
+            # A sessao do MHA expira por inatividade (principalmente de noite) e
+            # o robo so ia perceber quando chegasse um romaneio. Entao: a cada
+            # 5 min confere se continua logado (e isso ja mantem a sessao viva),
+            # e a cada 1h refaz o login do zero de qualquer jeito.
+            if time.time() >= proxima_checagem_sessao:
+                proxima_checagem_sessao = time.time() + CHECAGEM_SESSAO_SEGUNDOS
+                forcado = time.time() >= proximo_relogin_forcado
+                if forcado or not automacao_mha.sessao_ativa(driver):
+                    print("[worker_mha] " + ("Renovando o login (rotina de 1h)..." if forcado else "Sessao do MHA caiu - refazendo o login..."))
+                    try:
+                        driver.quit()
+                    except Exception:
+                        pass
+                    try:
+                        driver = automacao_mha.criar_driver()
+                        automacao_mha.fazer_login(driver)
+                        print("[worker_mha] Login refeito.")
+                        proximo_relogin_forcado = time.time() + RELOGIN_FORCADO_SEGUNDOS
+                    except Exception as erro:
+                        print(f"[worker_mha] Nao consegui refazer o login: {erro!r} - tento de novo em 1 min")
+                        proxima_checagem_sessao = time.time() + 60
+                        time.sleep(INTERVALO_SEGUNDOS)
+                        continue
+
             if time.time() >= proxima_limpeza:
                 limpar_pastas_antigas()
                 proxima_limpeza = time.time() + INTERVALO_LIMPEZA_SEGUNDOS
