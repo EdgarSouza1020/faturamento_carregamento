@@ -112,7 +112,7 @@ PRAZO_PENDENTE_LIBERACAO_HORAS = float(os.environ.get("PRAZO_PENDENTE_LIBERACAO_
 # carregamento e faturado individualmente no FLEX - com dezenas, e inviavel). O
 # romaneio e ignorado logo na verificacao de liberacao e o faturamento e avisado
 # por e-mail pra fazer na mao.
-MAX_CARREGAMENTOS_POR_ROMANEIO = int(os.environ.get("MAX_CARREGAMENTOS_POR_ROMANEIO", "3"))
+MAX_CARREGAMENTOS_POR_ROMANEIO = int(os.environ.get("MAX_CARREGAMENTOS_POR_ROMANEIO", "2"))
 
 
 # Limpeza automatica das pastas de saida (ver limpeza.py): apaga as pastas de
