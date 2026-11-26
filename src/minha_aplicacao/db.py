@@ -173,6 +173,18 @@ def descartar_romaneio(romaneio):
     )
 
 
+def romaneio_em_andamento(fila_id) -> bool:
+    """False se o romaneio foi descartado/abandonado/concluido enquanto o worker
+    trabalhava nele (ver descartar_romaneio). Consultado entre um carregamento e
+    outro, pra o worker largar o romaneio sem esperar o proximo ciclo."""
+    linhas = _executar(
+        "SELECT 1 FROM fila_romaneios WHERE id = %s AND status_liberacao = 'liberado' AND status_portaria <> 'feito'",
+        (fila_id,),
+        retornar=True,
+    )
+    return bool(linhas)
+
+
 def incrementar_tentativa_liberacao(fila_id):
     _executar(
         """

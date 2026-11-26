@@ -347,6 +347,11 @@ def etapa_faturar(app):
             por_carregamento.setdefault(pedido["carregamento"], []).append(pedido)
 
         for carregamento, pedidos_do_carregamento in por_carregamento.items():
+            # Descartado (descartar.py) enquanto o robo trabalhava: larga o romaneio
+            # aqui, antes de abrir o proximo carregamento no FLEX.
+            if not db.romaneio_em_andamento(info["id"]):
+                print(f"[flex] Romaneio {info['romaneio']} foi descartado/concluido - largando, sigo pro proximo")
+                break
             loja = pedidos_do_carregamento[0]["loja"]
             try:
                 # So grava se esse carregamento AINDA NAO tiver sido gravado
