@@ -276,7 +276,7 @@ Me diga qual dos dois é o seu caso e eu monto o fluxo.
 |---|---|
 | `permission denied` ao usar docker | Coloque `sudo` na frente do comando. |
 | `docker compose: command not found` | Tente `docker-compose` (com hífen). |
-| `docker compose up -d` não baixa a imagem | Confira no Docker Hub o nome atual (`atendai/evolution-api` ou `evoapicloud/evolution-api`) e ajuste a linha `image:` do `docker-compose.yml`. |
+| `docker compose up -d` não baixa a imagem | A imagem oficial hoje é `evoapicloud/evolution-api` (a antiga `atendai/evolution-api` foi removida do Docker Hub). Confira no Docker Hub a versão estável mais recente e ajuste a linha `image:` do `docker-compose.yml`. |
 | Container `evolution-api` fica reiniciando | `docker compose logs --tail 50 evolution-api` mostra o motivo. Verifique se o `.env` tem as duas linhas preenchidas, sem espaços. |
 | Resposta `401` ou `Unauthorized` | A chave no `apikey` está errada. Rode de novo `KEY=$(grep EVOLUTION_API_KEY .env \| cut -d= -f2)` dentro da pasta `evolution`. |
 | Porta 8085 já em uso | Troque `8085` por outra (ex. `8086`) na linha `ports:` do compose e nos comandos. |
