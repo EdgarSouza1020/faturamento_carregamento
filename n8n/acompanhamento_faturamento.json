@@ -123,6 +123,40 @@
           "name": "Postgres IA"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Texto curto pro grupo de WhatsApp. So os eventos que exigem acao do faturamento.\nconst INCLUIR_ATRASO = true;\nconst INCLUIR_NAO_REALIZADO = true;    // ex: romaneio com carregamentos demais\n\n// Tira linhas de traco, 'Erro'/'OK' soltos e quebras de linha (erros antigos ja gravados no banco)\nconst limpar = t => {\n  if (t == null) return t;\n  const partes = String(t).replace(/-{3,}/g, '\\n').split(/[\\r\\n]+/).map(p => p.replace(/^[\\s'\"]+|[\\s'\"]+$/g, '')).filter(p => p && !/^(erro|ok)$/i.test(p));\n  return partes.join(' - ').replace(': - ', ': ');\n};\n\nconst ev = $('Detectar eventos').first().json;\nconst linhas = $('Situação do dia').all().map(i => i.json);\nconst lista = a => (a || []).map(String);\nconst sel = a => linhas.filter(l => lista(a).includes(String(l.id)));\nconst nome = l => `Placa ${l.placa ?? '-'} | Romaneio ${l.romaneio}`;\n\nconst partes = [];\n\nconst manuais = sel(ev.ids_manual);\nif (manuais.length) {\n  const itens = manuais.map(l => `• ${nome(l)} | Carregamento ${l.carregamentos}\\n   NF já gerada no FLEX: ${l.nota_ja_gerada ? 'Sim (falta só imprimir/salvar os PDFs)' : 'Não'}\\n   Motivo: ${limpar(l.motivo) || 'O robô não conseguiu concluir'}`).join('\\n\\n');\n  partes.push(`⚠️ *FINALIZAR MANUALMENTE*\\nO robô não conseguiu concluir ${manuais.length} romaneio(s):\\n\\n${itens}`);\n}\n\nif (INCLUIR_ATRASO) {\n  const atrasos = sel(ev.ids_atraso);\n  if (atrasos.length) {\n    const itens = atrasos.map(l => `• ${nome(l)} - ${l.minutos_flex} min no FLEX`).join('\\n');\n    partes.push(`⏱️ *ATRASO NO FATURAMENTO*\\nPassaram de 30 min e não concluíram:\\n\\n${itens}`);\n  }\n}\n\nif (INCLUIR_NAO_REALIZADO) {\n  const ign = sel(ev.ids_ignorado);\n  if (ign.length) {\n    const itens = ign.map(l => `• ${nome(l)} | Carregamento ${l.carregamentos}\\n   ${limpar(l.motivo_ignorado)}`).join('\\n\\n');\n    partes.push(`➖ *NÃO REALIZADO PELO ROBÔ* - fazer manualmente:\\n\\n${itens}`);\n  }\n}\n\nif (!partes.length) return [];   // nada urgente: nao manda mensagem\nconst text = partes.join('\\n\\n———\\n\\n') + '\\n\\n🤖 Automação do faturamento (IA GTOP)';\nreturn [{ json: { number: '120363431026645865@g.us', text } }];\n"
+      },
+      "id": "90b649c2-96fd-4de0-9304-dc6a6cb886e9",
+      "name": "Montar WhatsApp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/faturamento",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "7fe1104e-202c-4a19-a240-9f13d532b143",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        220
+      ],
+      "onError": "continueRegularOutput"
     }
   ],
   "pinData": {},
@@ -167,6 +201,11 @@
             "node": "Enviar e-mail",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Montar WhatsApp",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -176,6 +215,17 @@
         [
           {
             "node": "Marcar eventos como avisados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
             "type": "main",
             "index": 0
           }

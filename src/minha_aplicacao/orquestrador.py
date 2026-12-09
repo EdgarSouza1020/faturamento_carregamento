@@ -41,6 +41,7 @@ disco C:, nao na pasta de rede). A funcao _pasta_local() abaixo e o unico
 lugar que faz essa conversao: relativo (do banco) + PASTA_TRABALHO (local
 de cada maquina) = caminho absoluto certo pra cada lado.
 """
+import re
 import shutil
 import time
 from datetime import date
@@ -102,6 +103,16 @@ def _pasta_local(info) -> Path:
     PASTA_TRABALHO, com sintaxe de caminho diferente pra mesma pasta de
     rede. Ver nota no topo do arquivo."""
     return Path(config.PASTA_TRABALHO) / info["pasta_destino"]
+
+
+def _resumo_erro(erro, limite: int = 200) -> str:
+    """Texto do erro pronto pra e-mail/WhatsApp: tira as linhas de traco, os
+    'Erro'/'OK' soltos e as quebras de linha das janelas do FLEX."""
+    texto = re.sub(r"-{3,}", "\n", str(erro))
+    partes = [p.strip(" '\"") for p in re.split(r"[\r\n]+", texto)]
+    partes = [p for p in partes if p and p.lower() not in ("erro", "ok")]
+    resumo = " - ".join(partes).replace(": - ", ": ") or type(erro).__name__
+    return resumo[:limite]
 
 
 def _fechar_alerta_preso(driver) -> str | None:
@@ -435,7 +446,7 @@ def etapa_faturar(app):
                     db.marcar_carregamento_precisa_manual(
                         carregamento,
                         f"Erro no FLEX no carregamento {carregamento} ({falhas} tentativas). "
-                        f"Ultimo erro: {str(erro)[:300] or type(erro).__name__}. "
+                        f"Ultimo erro: {_resumo_erro(erro)}. "
                         "Conferir no FLEX se a nota ja foi gerada antes de faturar.",
                     )
                     print(
