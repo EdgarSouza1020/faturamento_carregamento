@@ -54,6 +54,7 @@
       "name": "Enviar e-mail (manual)",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
+      "onError": "continueRegularOutput",
       "position": [
         750,
         0
@@ -64,6 +65,39 @@
         "subject": "={{ '⚠️ Faturar MANUALMENTE: ' + $json.qtd + ' carregamento(s)' }}",
         "emailFormat": "html",
         "html": "={{ $json.html }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a4w",
+      "name": "Montar WhatsApp (manual)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        -150
+      ],
+      "parameters": {
+        "jsCode": "const linhas = $('Montar e-mail (manual)').first().json;\nconst dados = $('Buscar carregamentos manuais').all().map(i => i.json);\nconst itens = dados.map(l => `• Placa ${l.placa} | Romaneio ${l.romaneio} | Carregamento ${l.carregamento}\\n   NF já gerada no FLEX: ${l.nota_ja_gerada ? 'Sim (falta só imprimir/salvar os PDFs)' : 'Não'}\\n   Motivo: ${l.motivo ?? 'O robô não conseguiu concluir'}`).join('\\n\\n');\nconst text = `⚠️ *FATURAR MANUALMENTE*\\nO robô não conseguiu concluir ${dados.length} carregamento(s):\\n\\n${itens}\\n\\n🤖 Automação do faturamento (IA GTOP)`;\nreturn [{ json: { number: '120363431026645865@g.us', text } }];"
+      }
+    },
+    {
+      "id": "a4h",
+      "name": "Enviar WhatsApp (manual)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        -150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/faturamento",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
         "options": {}
       }
     },
@@ -135,6 +169,7 @@
       "name": "Enviar e-mail (atraso)",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
+      "onError": "continueRegularOutput",
       "position": [
         750,
         300
@@ -145,6 +180,39 @@
         "subject": "={{ '⏱️ ATRASO no faturamento: ' + $json.qtd + ' romaneio(s)' }}",
         "emailFormat": "html",
         "html": "={{ $json.html }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b4w",
+      "name": "Montar WhatsApp (atraso)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        150
+      ],
+      "parameters": {
+        "jsCode": "const dados = $('Buscar romaneios atrasados').all().map(i => i.json);\nconst itens = dados.map(l => `• Placa ${l.placa} | Romaneio ${l.romaneio}\\n   Início no FLEX: ${l.inicio_flex} (${l.minutos} min)\\n   Parou em: ${l.parou_em}`).join('\\n\\n');\nconst text = `⏱️ *ATRASO NO FATURAMENTO*\\n${dados.length} romaneio(s) passaram de 30 min e ainda não concluíram:\\n\\n${itens}\\n\\n🤖 Automação do faturamento (IA GTOP)`;\nreturn [{ json: { number: '120363431026645865@g.us', text } }];"
+      }
+    },
+    {
+      "id": "b4h",
+      "name": "Enviar WhatsApp (atraso)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/faturamento",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
         "options": {}
       }
     },
@@ -369,11 +437,27 @@
             "node": "Enviar e-mail (manual)",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Montar WhatsApp (manual)",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     },
-    "Enviar e-mail (manual)": {
+    "Montar WhatsApp (manual)": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp (manual)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp (manual)": {
       "main": [
         [
           {
@@ -413,11 +497,27 @@
             "node": "Enviar e-mail (atraso)",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Montar WhatsApp (atraso)",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     },
-    "Enviar e-mail (atraso)": {
+    "Montar WhatsApp (atraso)": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp (atraso)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp (atraso)": {
       "main": [
         [
           {
