@@ -213,6 +213,7 @@ _COLUNAS_STATUS_PERMITIDAS = {
     "status_listagem",
     "status_portaria",
     "status_arquivo_final",
+    "status_caixa",
 }
 
 
@@ -292,6 +293,7 @@ def existe_trabalho_do_flex_pendente():
           AND NOT EXISTS (SELECT 1 FROM leitura_erp m WHERE m.fila_id = f.id AND m.precisa_manual)
           AND (
               f.status_liberacao = 'pendente'
+              OR f.status_caixa = 'pendente'
               OR EXISTS (
                   SELECT 1 FROM leitura_erp p
                   WHERE p.fila_id = f.id AND p.faturar AND p.status_faturamento <> 'feito'
@@ -326,6 +328,47 @@ def buscar_romaneios_prontos_para_listagem():
     )
 
 
+def buscar_romaneios_prontos_para_caixa():
+    """Romaneios com TODOS os pedidos ja faturados, vale pallet ja gerado pelo MHA e
+    a CAIXA ainda pendente (a CAIXA roda no FLEX, depois do faturamento, enquanto o MHA
+    espera a listagem sincronizar)."""
+    return _executar(
+        f"""
+        SELECT f.id, f.romaneio, f.placa, f.pasta_destino, f.sem_vale_pallet, f.caixa_lojas
+        FROM fila_romaneios f
+        WHERE f.status_liberacao = 'liberado'
+          AND {_recente('f')}
+          AND f.status_caixa = 'pendente'
+          AND f.status_vale_pallet = 'feito'
+          AND f.pasta_destino IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp m WHERE m.fila_id = f.id AND m.precisa_manual
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM leitura_erp p
+              WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito' AND p.faturar
+          )
+        ORDER BY f.criado_em
+        """,
+        retornar=True,
+    )
+
+
+def marcar_caixa_loja(fila_id, loja, estado):
+    """Andamento da CAIXA de uma loja do romaneio: 'gravada' (documento gravado no
+    FLEX, PDF ainda nao salvo) ou 'impressa' (terminou). Guardado no banco pra nunca
+    gravar o mesmo documento 2x, nem se o worker reiniciar."""
+    _executar(
+        """
+        UPDATE fila_romaneios
+        SET caixa_lojas = jsonb_set(COALESCE(caixa_lojas, '{}'::jsonb), ARRAY[%s], to_jsonb(%s::text)),
+            atualizado_em = now()
+        WHERE id = %s
+        """,
+        (str(loja), estado, fila_id),
+    )
+
+
 def buscar_romaneios_prontos_para_arquivo_final():
     """Docs do MHA + faturamento completos, faltando so montar o PDF unico."""
     return _executar(
@@ -337,6 +380,7 @@ def buscar_romaneios_prontos_para_arquivo_final():
           AND status_romaneio_doc = 'feito'
           AND status_vale_pallet = 'feito'
           AND status_listagem = 'feito'
+          AND status_caixa = 'feito'
           AND status_arquivo_final = 'pendente'
           AND NOT EXISTS (
               SELECT 1 FROM leitura_erp p WHERE p.fila_id = fila_romaneios.id AND p.precisa_manual
@@ -442,6 +486,37 @@ def contar_pedidos_do_carregamento(carregamento) -> int:
     linhas = _executar(
         "SELECT count(*) AS total FROM leitura_erp WHERE carregamento = %s",
         (str(carregamento),),
+        retornar=True,
+    )
+    return int(linhas[0]["total"])
+
+
+def minutos_desde_ultima_linha_do_carregamento(carregamento):
+    """Ha quantos minutos chegou o pedido MAIS RECENTE desse carregamento no banco
+    (None se nao der pra saber). O n8n insere os pedidos aos poucos: enquanto ainda
+    chega pedido novo, o carregamento pode estar incompleto. A idade e calculada no
+    proprio banco (relogio unico); criado_em e guardado em UTC."""
+    linhas = _executar(
+        """
+        SELECT CASE
+                 WHEN pg_typeof(max(criado_em)) = 'timestamp without time zone'::regtype
+                   THEN extract(epoch FROM ((now() AT TIME ZONE 'UTC') - max(criado_em)))
+                 ELSE extract(epoch FROM (now() - max(criado_em)))
+               END / 60.0 AS minutos
+        FROM leitura_erp WHERE carregamento = %s
+        """,
+        (str(carregamento),),
+        retornar=True,
+    )
+    minutos = linhas[0]["minutos"] if linhas else None
+    return None if minutos is None else max(0.0, float(minutos))
+
+
+def contar_carregamentos_gravados(fila_id) -> int:
+    """Carregamentos desse romaneio que o robo JA gravou no FLEX (nota gerada)."""
+    linhas = _executar(
+        "SELECT count(DISTINCT carregamento) AS total FROM leitura_erp WHERE fila_id = %s AND status_gravado = 'feito'",
+        (fila_id,),
         retornar=True,
     )
     return int(linhas[0]["total"])

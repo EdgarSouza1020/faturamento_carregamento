@@ -85,6 +85,32 @@ ESPERA_POR_IMAGEM = os.environ.get("ESPERA_POR_IMAGEM", "ligado").strip().lower(
 LIMIAR_MUDANCA_TELA_PERCENT = float(os.environ.get("LIMIAR_MUDANCA_TELA_PERCENT", "1.0"))
 
 
+# O carregamento chega no banco aos poucos (o n8n insere os pedidos conforme o ERP
+# libera). So fatura quando NAO chegou pedido novo nesse carregamento ha pelo menos
+# esse tempo - senao o Gravar fatura so uma parte e o resto fica pra tras.
+ESTABILIDADE_CARREGAMENTO_MINUTOS = float(os.environ.get("ESTABILIDADE_CARREGAMENTO_MINUTOS", "3"))
+
+# ---- Etapa CAIXA (conferencia do vale pallet no FLEX, documento 6372) ----
+# DESLIGADA por padrao: com "false" o worker_flex so marca a etapa como feita e
+# segue (nada muda no fluxo). Ligar so DEPOIS de validar com testar_caixa.py.
+# Esse valor vale so na maquina do FLEX (o MHA nao precisa saber).
+CAIXA_ATIVA = os.environ.get("CAIXA_ATIVA", "false").strip().lower() in ("1", "true", "yes")
+CAIXA_DOCUMENTO = os.environ.get("CAIXA_DOCUMENTO", "6372")
+# Falhas (antes do documento ser gravado) da CAIXA de um romaneio antes de desistir
+# e mandar pra manual. Depois que o documento foi gravado nunca repete: vai direto
+# pra manual (repetir criaria o documento 2x).
+MAX_TENTATIVAS_CAIXA = int(os.environ.get("MAX_TENTATIVAS_CAIXA", "2"))
+# Espera pro produto carregar depois do codigo + Enter na tela 6372. A 1a vez depois
+# de cada login do FLEX demora ~2 min (as demais sao rapidas): na sessao "fria" espera
+# o minimo FRIO e, se o FLEX ainda estiver sem responder, ate o MAX_FRIO.
+CAIXA_ESPERA_PRODUTO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_SEGUNDOS", "5"))
+CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS", "150"))
+CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS", "240"))
+# Teclas pra sair da tela 6372 depois de salvar o PDF (sintaxe do send_keys, separadas
+# por virgula; espera 3s entre elas). Mesmo par de Alt+S usado ao fechar o documento de
+# faturamento - CONFERIR no teste (testar_caixa.py), nao foi validado na tela real.
+CAIXA_TECLAS_SAIR = os.environ.get("CAIXA_TECLAS_SAIR", "%s,%s")
+
 # Listagem do MHA as vezes sai com a coluna "Nota Fiscal ERP" VAZIA: o FLEX ainda
 # nao sincronizou a fatura com o MHA. Depois de gerar, o robo confere essa coluna
 # (pdf_utils.listagem_com_nota_fiscal); se estiver vazia, espera e gera de novo -

@@ -48,6 +48,90 @@ def listagem_com_nota_fiscal(caminho, carrinhos_sem_nf=()) -> bool:
     return total_linhas > 0
 
 
+_RE_AGENTE = re.compile(r"^\s*Agente\s+(\d+)\s*-\s*(.+?)\s*$")
+_RE_CABECALHO_VALE = re.compile(r"N[úu]mero\s+C[óo]digo\s+Produto")
+_RE_NUMERO_VALE = re.compile(r"\d{1,3}(?:\.\d{3})*,\d+|\d+,\d+")
+
+
+def _quantidade_do_vale(texto: str) -> float:
+    return float(texto.replace(".", "").replace(",", "."))
+
+
+def ler_vale_pallet(caminho) -> list[dict]:
+    """Le o vale_pallet.pdf do MHA e devolve, por AGENTE (loja), os itens com
+    valor na coluna "Quantidade" - cada um e uma PENDENCIA de pallet/vasilhame
+    (a coluna "Quantidade Devolvida" nao conta).
+
+    Retorno: [{"loja": "019", "agente": "GTOP DISTRIBUICAO LTDA",
+               "itens": [{"codigo": "1142399", "descricao": "...", "quantidade": 12.0}]}]
+    Todo agente lido aparece na lista, com `itens` vazio se nao tiver pendencia.
+    Cada pagina do PDF e de um agente (um romaneio com 2 lojas = 2 paginas).
+
+    Usa o texto em modo "layout" (colunas alinhadas com espacos) e atribui cada
+    numero a coluna pela POSICAO - o texto cru do PDF sai fora de ordem
+    (quantidade antes da descricao, codigo colado no fim da descricao).
+
+    Levanta ValueError se nao achar a tabela de itens (layout mudou): melhor
+    parar do que dar a conferencia por feita sem ter lido nada."""
+    por_loja: dict[str, dict] = {}
+    agente_atual = None
+    linhas_de_item_lidas = 0
+
+    for pagina in PdfReader(str(caminho)).pages:
+        linhas = (pagina.extract_text(extraction_mode="layout") or "").splitlines()
+        for linha in linhas:
+            achou = _RE_AGENTE.match(linha)
+            if achou:
+                agente_atual = (achou.group(1).zfill(3), achou.group(2))
+                break
+        cabecalho = next((l for l in linhas if _RE_CABECALHO_VALE.search(l)), None)
+        if cabecalho is None or agente_atual is None:
+            continue
+
+        # Colunas pela posicao dos titulos: "Codigo", 1a "Quantidade" e a coluna
+        # "Quantidade Devolvida" (2a "Quantidade" na linha do titulo, ou - quando o
+        # titulo quebra em 2 linhas - a palavra "Quantidade" na linha de cima).
+        indice = linhas.index(cabecalho)
+        col_codigo = re.search(r"C[óo]digo", cabecalho).start()
+        quantidades = [m.start() for m in re.finditer("Quantidade", cabecalho)]
+        if not quantidades:
+            continue
+        inicio_quantidade = quantidades[0] - 12
+        inicio_devolvida = float("inf")
+        if len(quantidades) > 1:
+            inicio_devolvida = quantidades[1] - 2
+        elif indice > 0 and "Quantidade" in linhas[indice - 1]:
+            inicio_devolvida = linhas[indice - 1].index("Quantidade") - 2
+        elif "Devolvida" in cabecalho:
+            inicio_devolvida = cabecalho.index("Devolvida") - 6
+
+        loja, nome_agente = agente_atual
+        registro = por_loja.setdefault(loja, {"loja": loja, "agente": nome_agente, "itens": []})
+        for linha in linhas[indice + 1:]:
+            if linha.strip().startswith("Senhores motoristas"):
+                break
+            codigo = re.match(r"(\d{5,8})(?=\s)", linha[col_codigo:col_codigo + 12])
+            if not codigo:
+                continue
+            linhas_de_item_lidas += 1
+            numeros = [
+                (m.group(), m.start() + inicio_quantidade)
+                for m in _RE_NUMERO_VALE.finditer(linha[inicio_quantidade:])
+            ]
+            pendentes = [valor for valor, pos in numeros if pos < inicio_devolvida]
+            if pendentes:
+                descricao = " ".join(linha[col_codigo + len(codigo.group(1)):inicio_quantidade].split())
+                registro["itens"].append({
+                    "codigo": codigo.group(1),
+                    "descricao": descricao,
+                    "quantidade": _quantidade_do_vale(pendentes[0]),
+                })
+
+    if linhas_de_item_lidas == 0:
+        raise ValueError(f"Nao achei a tabela de itens no vale pallet {caminho} (layout do PDF mudou?)")
+    return list(por_loja.values())
+
+
 def montar_pdf_final(pasta_destino, arquivos_e_copias, nome_saida="IMPRIMIR.pdf"):
     """Junta varios PDFs num arquivo so, repetindo cada um pela qtd de copias.
 

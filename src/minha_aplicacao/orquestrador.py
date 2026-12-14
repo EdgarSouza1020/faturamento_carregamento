@@ -5,14 +5,15 @@ Windows dedicada) - por isso este modulo nao roda nada sozinho, ele so
 define as etapas. Quem roda de verdade sao:
 
     worker_mha.py   -> etapas 1, 2, 4, 5, 6 (tudo que usa o driver do MHA)
-    worker_flex.py  -> etapa 3 (a unica que usa o app do FLEX)
+    worker_flex.py  -> etapas 3 e 3b (as unicas que usam o app do FLEX)
 
 As etapas, na ordem em que cada romaneio avanca:
     1. liberacao       -> MHA: confere "Saida Liberada" e pega a placa
     2. docs MHA        -> MHA: gera romaneio.pdf e vale_pallet.pdf
     3. faturamento     -> FLEX: fatura cada pedido pendente (gera a NF)
+    3b. CAIXA          -> FLEX: confere o vale pallet (documento 6372) - 1 PDF por loja
     4. listagem        -> MHA: gera listagem.pdf (so depois de tudo faturado)
-    5. arquivo final   -> junta NF(s) + romaneio + vale pallet + listagem num
+    5. arquivo final   -> junta NF(s) + romaneio + vale pallet + CAIXA + listagem num
                            unico PDF pronto pra portaria imprimir
     6. portaria        -> MHA: exclui a linha "Saida Liberada" (fecha o ciclo)
 
@@ -58,6 +59,7 @@ from selenium.common.exceptions import UnexpectedAlertPresentException
 import automacao_mha
 import config
 import db
+import pdf_utils
 from pdf_utils import listagem_com_nota_fiscal, montar_pdf_final
 
 MAX_TENTATIVAS_LIBERACAO = 20  # ~10 min de tentativas, com loop de 30s
@@ -230,23 +232,34 @@ def etapa_verificar_liberacao(driver):
                     db.marcar_ignorado_unidade_001(fila_id, placa)
                     print(f"[liberacao] Romaneio {romaneio} (placa {placa}) e da unidade 001 - ignorado, nao e feito pelo robo")
                     continue
+                # O banco recebe os carregamentos aos poucos (o n8n insere conforme o
+                # ERP libera): no momento desta checagem ele pode ter so 1 ou 2 de 3.
+                # O MHA, ao contrario, ja mostra TODAS as lojas do romaneio - por isso
+                # o limite de carregamentos tambem e conferido por aqui.
+                carregamentos = db.buscar_carregamentos_do_romaneio(fila_id)
+                lojas = {
+                    codigo.lstrip("0") or "0"
+                    for codigo in automacao_mha.agentes_do_romaneio(driver, romaneio)
+                }
+                if len(lojas) > config.MAX_CARREGAMENTOS_POR_ROMANEIO:
+                    motivo = (
+                        f"Não realizado pelo robô porque o romaneio tem {len(lojas)} lojas no MHA "
+                        f"(o máximo é {config.MAX_CARREGAMENTOS_POR_ROMANEIO} carregamentos)"
+                    )
+                    db.marcar_ignorado_carregamentos_lojas(fila_id, placa, motivo)
+                    print(f"[liberacao] Romaneio {romaneio} (placa {placa}) ignorado: {motivo}")
+                    continue
                 # Com mais de 1 carregamento, o romaneio precisa ter o MESMO
                 # numero de lojas (ex: 2 carregamentos = 2 lojas). Senao o robo
                 # nao faz nada e o faturamento e avisado por e-mail.
-                carregamentos = db.buscar_carregamentos_do_romaneio(fila_id)
-                if len(carregamentos) > 1:
-                    lojas = {
-                        codigo.lstrip("0") or "0"
-                        for codigo in automacao_mha.agentes_do_romaneio(driver, romaneio)
-                    }
-                    if len(lojas) != len(carregamentos):
-                        motivo = (
-                            f"Não realizado pelo robô porque são {len(carregamentos)} carregamentos "
-                            f"e {len(lojas)} loja(s) no romaneio"
-                        )
-                        db.marcar_ignorado_carregamentos_lojas(fila_id, placa, motivo)
-                        print(f"[liberacao] Romaneio {romaneio} (placa {placa}) ignorado: {motivo}")
-                        continue
+                if len(carregamentos) > 1 and len(lojas) != len(carregamentos):
+                    motivo = (
+                        f"Não realizado pelo robô porque são {len(carregamentos)} carregamentos "
+                        f"e {len(lojas)} loja(s) no romaneio"
+                    )
+                    db.marcar_ignorado_carregamentos_lojas(fila_id, placa, motivo)
+                    print(f"[liberacao] Romaneio {romaneio} (placa {placa}) ignorado: {motivo}")
+                    continue
                 db.marcar_liberado(fila_id, placa)
                 # Organizado por data (dia da liberacao) e depois por
                 # placa+romaneio - sem isso, vira uma unica pasta com
@@ -341,6 +354,30 @@ def _pedidos_fora_do_gravar(carregamento, pedidos):
     )
 
 
+_aguardando_estabilidade: set[str] = set()
+
+
+def _estourou_limite_de_carregamentos(info) -> bool:
+    """O romaneio ficou com MAIS carregamentos que o limite (os pedidos chegam aos
+    poucos no banco: na liberacao ele podia ter 2 e agora tem 3). Nesse caso o robo
+    NAO faz mais nada nele - vira 'nao realizado pelo robo' e o faturamento e avisado.
+    Devolve True se estourou."""
+    qtd = len(db.buscar_carregamentos_do_romaneio(info["id"]))
+    limite = config.MAX_CARREGAMENTOS_POR_ROMANEIO
+    if qtd <= limite:
+        return False
+    ja_gravados = db.contar_carregamentos_gravados(info["id"])
+    motivo = f"Não realizado pelo robô porque o romaneio tem {qtd} carregamentos (o máximo é {limite})"
+    if ja_gravados:
+        motivo += (
+            f". O robô já tinha faturado {ja_gravados} carregamento(s) antes de perceber - conferir no FLEX "
+            "o que já foi gerado e finalizar o restante manualmente"
+        )
+    db.marcar_ignorado_carregamentos_lojas(info["id"], info.get("placa"), motivo)
+    print(f"[flex] Romaneio {info['romaneio']} ignorado: {motivo}")
+    return True
+
+
 def etapa_faturar(app):
     """Retorna o `app` do Flex a usar daqui pra frente - normalmente o
     mesmo que foi passado, mas pode ser um NOVO objeto se algum carregamento
@@ -348,6 +385,8 @@ def etapa_faturar(app):
     import automacao_flex  # ver comentario la em cima dos imports do arquivo
 
     for info in db.buscar_romaneios_prontos_para_faturar():
+        if _estourou_limite_de_carregamentos(info):
+            continue
         db.marcar_inicio_faturamento(info["id"])
         pedidos = db.buscar_pedidos_pendentes_de_faturamento(info["id"])
 
@@ -362,6 +401,10 @@ def etapa_faturar(app):
             # aqui, antes de abrir o proximo carregamento no FLEX.
             if not db.romaneio_em_andamento(info["id"]):
                 print(f"[flex] Romaneio {info['romaneio']} foi descartado/concluido - largando, sigo pro proximo")
+                break
+            # Chegou carregamento novo no banco enquanto o robo trabalhava e o romaneio
+            # passou do limite? Para aqui (nao abre mais nenhum carregamento no FLEX).
+            if _estourou_limite_de_carregamentos(info):
                 break
             loja = pedidos_do_carregamento[0]["loja"]
             try:
@@ -382,12 +425,26 @@ def etapa_faturar(app):
                 if not ids:
                     continue
                 if not ja_gravado:
+                    # Ainda esta chegando pedido nesse carregamento? Espera estabilizar:
+                    # o banco e o FLEX podem estar com a mesma quantidade PARCIAL (o
+                    # ERP ainda liberando) e a conferencia abaixo passaria mesmo assim.
+                    minutos = db.minutos_desde_ultima_linha_do_carregamento(carregamento)
+                    if minutos is not None and minutos < config.ESTABILIDADE_CARREGAMENTO_MINUTOS:
+                        if carregamento not in _aguardando_estabilidade:
+                            _aguardando_estabilidade.add(carregamento)
+                            print(
+                                f"[flex] Carregamento {carregamento}: chegou pedido novo ha {minutos:.1f} min - espero "
+                                f"{config.ESTABILIDADE_CARREGAMENTO_MINUTOS:g} min sem pedido novo antes de faturar"
+                            )
+                        continue
+                    _aguardando_estabilidade.discard(carregamento)
                     # O FLEX so vale se a tabela tiver a mesma quantidade de linhas
                     # que o banco (senao o carregamento ainda esta sendo carregado
-                    # no ERP e o Gravar faturaria so uma parte).
+                    # no ERP e o Gravar faturaria so uma parte). O banco e consultado
+                    # na hora da conferencia (funcao), nao antes do preenchimento.
                     automacao_flex.gravar_carregamento(
                         app, loja, carregamento, len(ids),
-                        quantidades_aceitas=(len(ids), db.contar_pedidos_do_carregamento(carregamento)),
+                        quantidades_aceitas=lambda: (len(ids), db.contar_pedidos_do_carregamento(carregamento)),
                     )
                     db.marcar_pedidos_gravados(ids)
                 app, impresso = _imprimir_com_tentativas(app, carregamento, _pasta_local(info), len(ids))
@@ -459,6 +516,133 @@ def etapa_faturar(app):
                         f"{config.MAX_TENTATIVAS_FATURAMENTO}, tenta de novo no proximo ciclo"
                     )
                 app = automacao_flex.reabrir_flex(app)
+    return app
+
+
+_falhas_caixa: dict[int, int] = {}
+
+
+def descrever_pendencias_caixa(pendencias) -> str:
+    """'loja 019: 1142399 x12, 1574140 x1; loja 201: ...' - pro motivo do e-mail."""
+    return "; ".join(
+        f"loja {p['loja']}: " + ", ".join(f"{i['codigo']} x{i['quantidade']:g}" for i in p["itens"])
+        for p in pendencias
+    )
+
+
+def _caixa_para_manual(fila_id, causa, pendencias) -> None:
+    db.marcar_romaneio_precisa_manual(
+        fila_id,
+        f"Problema na etapa CAIXA (vale pallet, documento {config.CAIXA_DOCUMENTO} no FLEX): {causa}. "
+        f"Pendências do vale pallet a lançar: {descrever_pendencias_caixa(pendencias)}. "
+        "Fazer a CAIXA manualmente e imprimir junto com o restante.",
+    )
+
+
+def _fazer_caixa_do_romaneio(app, info):
+    """CAIXA de UM romaneio: le o vale pallet e, por loja com pendencia, lanca o
+    documento 6372. Devolve o `app` (novo, se o FLEX precisou ser reaberto)."""
+    import automacao_flex  # ver comentario la em cima dos imports do arquivo
+    import caixa
+
+    fila_id, romaneio = info["id"], info["romaneio"]
+    pasta = _pasta_local(info)
+    vale = pasta / "vale_pallet.pdf"
+
+    if info.get("sem_vale_pallet"):
+        db.marcar_status(fila_id, "status_caixa")
+        print(f"[caixa] Romaneio {romaneio} nao possui vale pallet - nada a conferir")
+        return app
+
+    if not vale.exists():
+        # Marcado como gerado, mas o arquivo nao esta na pasta: pede pro MHA gerar de
+        # novo (mesma regra do arquivo final). Depois de algumas vezes, vira manual.
+        tentativas = _refeitos_docs.get(fila_id, 0) + 1
+        _refeitos_docs[fila_id] = tentativas
+        if tentativas > MAX_REFAZER_DOCS_MHA:
+            _caixa_para_manual(fila_id, f"o vale_pallet.pdf nao esta na pasta apos {MAX_REFAZER_DOCS_MHA} tentativas", [])
+            print(f"[caixa] ERRO: vale pallet do romaneio {romaneio} continua faltando - marcado pra MANUAL")
+        else:
+            db.marcar_status(fila_id, "status_vale_pallet", "pendente")
+            print(f"[caixa] Faltou o vale pallet do romaneio {romaneio} - peco pro MHA gerar de novo ({tentativas}/{MAX_REFAZER_DOCS_MHA})")
+        return app
+
+    try:
+        lojas_lidas = pdf_utils.ler_vale_pallet(vale)
+    except Exception as erro:
+        falhas = _falhas_caixa.get(fila_id, 0) + 1
+        _falhas_caixa[fila_id] = falhas
+        print(f"[caixa] Nao consegui ler o vale pallet do romaneio {romaneio} ({falhas}/{config.MAX_TENTATIVAS_CAIXA}): {erro!r}")
+        if falhas >= config.MAX_TENTATIVAS_CAIXA:
+            _caixa_para_manual(fila_id, f"nao consegui ler o vale pallet ({_resumo_erro(erro)})", [])
+        return app
+
+    pendencias = [loja for loja in lojas_lidas if loja["itens"]]
+    if not pendencias:
+        db.marcar_status(fila_id, "status_caixa")
+        print(f"[caixa] Romaneio {romaneio}: vale pallet sem pendencias - nada a lancar")
+        return app
+
+    estado = info.get("caixa_lojas") or {}
+    for pendencia in pendencias:
+        loja = pendencia["loja"]
+        if estado.get(loja) == "impressa":
+            continue
+        if estado.get(loja) == "gravada":
+            # Ja gravou no FLEX numa tentativa anterior e nao deu pra salvar o PDF: nunca
+            # repete (criaria o documento 2x).
+            _caixa_para_manual(fila_id, f"o documento da loja {loja} ja foi gravado no FLEX, mas o PDF nao foi salvo", pendencias)
+            print(f"[caixa] Romaneio {romaneio}: loja {loja} ja gravada sem PDF - marcado pra MANUAL")
+            return app
+        if not db.romaneio_em_andamento(fila_id):
+            print(f"[caixa] Romaneio {romaneio} foi descartado/concluido - largando")
+            return app
+        if db.buscar_romaneios_prontos_para_faturar():
+            # Faturamento tem prioridade (e o que atrasa o caminhao): a CAIXA continua
+            # daqui a pouco. O que ja foi feito fica registrado no banco (por loja).
+            print(f"[caixa] Chegou romaneio pra faturar - a CAIXA do {romaneio} (loja {loja}) espera")
+            return app
+        try:
+            caixa.lancar_caixa(
+                app, loja, pendencia["itens"], romaneio, pasta,
+                ao_gravar=lambda loja=loja: db.marcar_caixa_loja(fila_id, loja, "gravada"),
+            )
+            db.marcar_caixa_loja(fila_id, loja, "impressa")
+            estado[loja] = "impressa"
+            _falhas_caixa.pop(fila_id, None)
+            print(f"[caixa] Romaneio {romaneio}: CAIXA da loja {loja} feita ({len(pendencia['itens'])} item(ns))")
+        except caixa.CaixaJaGravada as erro:
+            _caixa_para_manual(fila_id, str(erro), pendencias)
+            print(f"[caixa] ERRO no romaneio {romaneio}: {erro} - marcado pra MANUAL")
+            return automacao_flex.reabrir_flex(app)
+        except Exception as erro:
+            falhas = _falhas_caixa.get(fila_id, 0) + 1
+            _falhas_caixa[fila_id] = falhas
+            print(f"[caixa] ERRO no romaneio {romaneio} (loja {loja}): {erro!r} - falha {falhas}/{config.MAX_TENTATIVAS_CAIXA}")
+            if falhas >= config.MAX_TENTATIVAS_CAIXA:
+                _caixa_para_manual(fila_id, f"erro no FLEX ({_resumo_erro(erro)})", pendencias)
+                print(f"[caixa] Romaneio {romaneio}: desisti da CAIXA - marcado pra MANUAL")
+            # Nada foi gravado (senao seria CaixaJaGravada): FLEX limpo e tenta de novo.
+            return automacao_flex.reabrir_flex(app)
+
+    db.marcar_status(fila_id, "status_caixa")
+    print(f"[caixa] Romaneio {romaneio}: CAIXA concluida")
+    return app
+
+
+def etapa_caixa(app):
+    """CAIXA (conferencia do vale pallet no FLEX): roda DEPOIS do faturamento do
+    romaneio, enquanto o MHA espera a listagem sincronizar - assim nao atrasa o
+    fluxo. Faz no maximo 1 romaneio por ciclo e sempre cede a vez pro faturamento.
+
+    Com CAIXA_ATIVA=false (padrao) so marca a etapa como feita e segue."""
+    for info in db.buscar_romaneios_prontos_para_caixa():
+        if not config.CAIXA_ATIVA:
+            db.marcar_status(info["id"], "status_caixa")
+            continue
+        if db.buscar_romaneios_prontos_para_faturar():
+            return app
+        return _fazer_caixa_do_romaneio(app, info)
     return app
 
 
@@ -583,6 +767,8 @@ def _montar_arquivo_final_do_romaneio(info):
     arquivos_e_copias.append((pasta / "romaneio.pdf", copias_romaneio))
     if not sem_vale:
         arquivos_e_copias.append((pasta / "vale_pallet.pdf", 1))
+    # CAIXA (conferencia do vale pallet): um documento por loja, impresso junto.
+    arquivos_e_copias += [(caixa_pdf, 1) for caixa_pdf in sorted(pasta.glob("caixa_*.pdf"))]
     arquivos_e_copias += [(listagem, 2) for listagem in listagens_pdf]
 
     try:
@@ -644,5 +830,7 @@ def executar_ciclo_mha(driver):
 def executar_ciclo_flex(app):
     """A unica etapa que usa o app do FLEX - roda em worker_flex.py (VM Windows).
 
-    Retorna o `app` a usar no proximo ciclo (ver etapa_faturar)."""
-    return etapa_faturar(app)
+    Retorna o `app` a usar no proximo ciclo (ver etapa_faturar). O faturamento
+    vem sempre primeiro; a CAIXA so roda quando nao ha nada pra faturar."""
+    app = etapa_faturar(app)
+    return etapa_caixa(app)

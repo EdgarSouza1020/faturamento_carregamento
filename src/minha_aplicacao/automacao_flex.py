@@ -460,7 +460,10 @@ def marcar_todas_as_linhas(app, quantidade_esperada=None, quantidades_aceitas=No
             raise RuntimeError(f"Mais de {LIMITE_DE_LINHAS} linhas na tabela - algo esta errado")
 
     print(f"A tabela tem {total} linha(s).")
-    aceitas = set(quantidades_aceitas or ())
+    # `quantidades_aceitas` pode ser uma funcao: assim o banco e consultado AGORA,
+    # na hora da conferencia, e nao minutos antes (o carregamento pode ter
+    # ganhado pedidos enquanto o robo preenchia o cabecalho e marcava as linhas).
+    aceitas = set(quantidades_aceitas() if callable(quantidades_aceitas) else (quantidades_aceitas or ()))
     if quantidade_esperada is not None:
         aceitas.add(quantidade_esperada)
     if aceitas and total not in aceitas:

@@ -91,8 +91,9 @@ Enquanto isso não for verdade, o `worker_mha.py` pergunta isso a cada 30s e rec
 | 2 | Conferir "Saída Liberada" no MHA e pegar a placa | `worker_mha.py` | `orquestrador.etapa_verificar_liberacao` |
 | 3 | Gerar romaneio.pdf e vale_pallet.pdf | `worker_mha.py` | `orquestrador.etapa_gerar_documentos_mha` |
 | 4 | Faturar cada carregamento (abre o FLEX, preenche, grava, imprime e salva as notas em PDF) | `worker_flex.py` | `orquestrador.etapa_faturar` |
+| 4b | **CAIXA**: conferir o vale pallet no FLEX (documento 6372) — lança cada item com valor na coluna *Quantidade* e salva 1 PDF por loja. Roda depois do faturamento, enquanto o MHA espera a listagem; o faturamento tem prioridade | `worker_flex.py` | `orquestrador.etapa_caixa` + `caixa.py` |
 | 5 | Gerar a listagem (uma por loja do romaneio) | `worker_mha.py` | `orquestrador.etapa_listagem` |
-| 6 | Montar o PDF único (`IMPRIMIR.pdf`: romaneio ×3, vale pallet ×1, listagem ×2 cada, nota ×1 cada) | `worker_mha.py` | `orquestrador.etapa_montar_arquivo_final` |
+| 6 | Montar o PDF único (`IMPRIMIR.pdf`: romaneio ×3 por loja, vale pallet ×1, CAIXA ×1 por loja, listagem ×2 cada, nota ×1 cada) — só quando a CAIXA terminou | `worker_mha.py` | `orquestrador.etapa_montar_arquivo_final` |
 | 7 | Confirmar saída na portaria (fecha o ciclo no MHA) | `worker_mha.py` | `orquestrador.etapa_portaria` |
 
 ## Estrutura de arquivos
@@ -130,6 +131,10 @@ Fica na raiz do projeto. Principais variáveis:
 | `PASTA_TRABALHO` | Calculada automaticamente (`<pasta-mãe da PASTA_COMPARTILHADA>/edgar/pasta_auxiliar`, não é variável de `.env`; ex: `X:\Central de Negocios\Faturamento\edgar\pasta_auxiliar`) — onde os arquivos **soltos** de cada romaneio (romaneio.pdf, vale_pallet.pdf, listagem_\*.pdf, nf_\*.pdf) ficam enquanto ele é processado. Fica fora da pasta de quem imprime. O caminho inteiro é criado com `mkdir(parents=True)` se não existir |
 | `HEADLESS` | `true`/`false` — Chrome visível ou não (MHA) |
 | `FATOR_ESPERA` | Multiplica todos os tempos de espera do FLEX — ajustar por máquina |
+| `CAIXA_ATIVA` | `false` (padrão): o `worker_flex` só marca a CAIXA como feita e segue. `true` liga a etapa. **Só na máquina do FLEX.** Ligar depois de validar com `python testar_caixa.py` |
+| `CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS` / `_MAX_SEGUNDOS` | Espera pelo 1º produto da tela 6372 depois de cada login do FLEX (demora ~2 min): padrão 150 s e, se o FLEX seguir sem responder, até 240 s |
+| `CAIXA_TECLAS_SAIR` | Teclas pra fechar a tela 6372 depois de salvar o PDF (padrão `%s,%s` = Alt+S duas vezes). **Conferir no teste** |
+| `ESTABILIDADE_CARREGAMENTO_MINUTOS` | Só fatura um carregamento depois desse tempo sem chegar pedido novo no banco (padrão 3) — evita faturar só parte dele |
 | `CONFIRMAR_ANTES_DE_GRAVAR` | `true` (padrão) pausa e pede Enter antes de Gravar no FLEX. Mudar pra `false` só quando estiver confiante o suficiente pra rodar sem ninguém olhando |
 
 ## Como rodar
