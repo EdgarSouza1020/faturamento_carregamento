@@ -531,12 +531,12 @@ def descrever_pendencias_caixa(pendencias) -> str:
 
 
 def _caixa_para_manual(fila_id, causa, pendencias) -> None:
-    db.marcar_romaneio_precisa_manual(
-        fila_id,
-        f"Problema na etapa CAIXA (vale pallet, documento {config.CAIXA_DOCUMENTO} no FLEX): {causa}. "
-        f"Pendências do vale pallet a lançar: {descrever_pendencias_caixa(pendencias)}. "
-        "Fazer a CAIXA manualmente e imprimir junto com o restante.",
-    )
+    """CAIXA com problema: NAO trava o romaneio. Marca caixa_manual (a etapa conta como
+    feita, o IMPRIMIR.pdf sai sem a CAIXA) e o n8n avisa so a parte da CAIXA."""
+    texto = f"Problema na etapa CAIXA (vale pallet, documento {config.CAIXA_DOCUMENTO} no FLEX): {causa}."
+    if pendencias:
+        texto += f" Pendências do vale pallet a lançar: {descrever_pendencias_caixa(pendencias)}."
+    db.marcar_caixa_manual(fila_id, texto)
 
 
 def _fazer_caixa_do_romaneio(app, info):
@@ -584,6 +584,11 @@ def _fazer_caixa_do_romaneio(app, info):
         return app
 
     estado = info.get("caixa_lojas") or {}
+
+    def restantes():
+        """Lojas cuja CAIXA ainda nao terminou (as 'impressa' ja estao feitas)."""
+        return [p for p in pendencias if estado.get(p["loja"]) != "impressa"]
+
     for pendencia in pendencias:
         loja = pendencia["loja"]
         if estado.get(loja) == "impressa":
@@ -591,7 +596,7 @@ def _fazer_caixa_do_romaneio(app, info):
         if estado.get(loja) == "gravada":
             # Ja gravou no FLEX numa tentativa anterior e nao deu pra salvar o PDF: nunca
             # repete (criaria o documento 2x).
-            _caixa_para_manual(fila_id, f"o documento da loja {loja} ja foi gravado no FLEX, mas o PDF nao foi salvo", pendencias)
+            _caixa_para_manual(fila_id, f"o documento da loja {loja} ja foi gravado no FLEX, mas o PDF nao foi salvo", restantes())
             print(f"[caixa] Romaneio {romaneio}: loja {loja} ja gravada sem PDF - marcado pra MANUAL")
             return app
         if not db.romaneio_em_andamento(fila_id):
@@ -612,7 +617,7 @@ def _fazer_caixa_do_romaneio(app, info):
             _falhas_caixa.pop(fila_id, None)
             print(f"[caixa] Romaneio {romaneio}: CAIXA da loja {loja} feita ({len(pendencia['itens'])} item(ns))")
         except caixa.CaixaJaGravada as erro:
-            _caixa_para_manual(fila_id, str(erro), pendencias)
+            _caixa_para_manual(fila_id, str(erro), restantes())
             print(f"[caixa] ERRO no romaneio {romaneio}: {erro} - marcado pra MANUAL")
             return automacao_flex.reabrir_flex(app)
         except Exception as erro:
@@ -620,7 +625,7 @@ def _fazer_caixa_do_romaneio(app, info):
             _falhas_caixa[fila_id] = falhas
             print(f"[caixa] ERRO no romaneio {romaneio} (loja {loja}): {erro!r} - falha {falhas}/{config.MAX_TENTATIVAS_CAIXA}")
             if falhas >= config.MAX_TENTATIVAS_CAIXA:
-                _caixa_para_manual(fila_id, f"erro no FLEX ({_resumo_erro(erro)})", pendencias)
+                _caixa_para_manual(fila_id, f"erro no FLEX ({_resumo_erro(erro)})", restantes())
                 print(f"[caixa] Romaneio {romaneio}: desisti da CAIXA - marcado pra MANUAL")
             # Nada foi gravado (senao seria CaixaJaGravada): FLEX limpo e tenta de novo.
             return automacao_flex.reabrir_flex(app)

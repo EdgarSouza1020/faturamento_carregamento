@@ -410,6 +410,22 @@ def marcar_romaneio_precisa_manual(fila_id, motivo=None):
     )
 
 
+def marcar_caixa_manual(fila_id, motivo):
+    """A CAIXA deu problema e precisa ser feita na mao, MAS o fluxo nao para: a etapa
+    conta como 'feito' (o arquivo final e montado sem a CAIXA) e o n8n avisa por
+    e-mail/WhatsApp so a parte da CAIXA. Nao mexe em leitura_erp.precisa_manual
+    (esse sim trava o romaneio)."""
+    _executar(
+        """
+        UPDATE fila_romaneios
+        SET caixa_manual = true, caixa_motivo = %s, notificado_caixa = false,
+            status_caixa = 'feito', atualizado_em = now()
+        WHERE id = %s
+        """,
+        (motivo, fila_id),
+    )
+
+
 def buscar_romaneios_prontos_para_portaria():
     """Arquivo final pronto, faltando so a exclusao da linha 'Saida Liberada'."""
     return _executar(
