@@ -91,7 +91,7 @@ Enquanto isso não for verdade, o `worker_mha.py` pergunta isso a cada 30s e rec
 | 2 | Conferir "Saída Liberada" no MHA e pegar a placa | `worker_mha.py` | `orquestrador.etapa_verificar_liberacao` |
 | 3 | Gerar romaneio.pdf e vale_pallet.pdf | `worker_mha.py` | `orquestrador.etapa_gerar_documentos_mha` |
 | 4 | Faturar cada carregamento (abre o FLEX, preenche, grava, imprime e salva as notas em PDF) | `worker_flex.py` | `orquestrador.etapa_faturar` |
-| 4b | **CAIXA**: conferir o vale pallet no FLEX (documento 6372) — lança cada item com valor na coluna *Quantidade* e salva 1 PDF por loja. Roda depois do faturamento, enquanto o MHA espera a listagem; o faturamento tem prioridade | `worker_flex.py` | `orquestrador.etapa_caixa` + `caixa.py` |
+| 4b | **CAIXA**: conferir o vale pallet no FLEX (documento 6372) — lança cada item com valor na coluna *Quantidade* e salva 1 PDF por loja. Roda logo depois do faturamento do romaneio e **antes do próximo faturamento**: o FLEX só parte pro próximo romaneio quando a CAIXA anterior terminou ou virou "CAIXA manual" (falha não trava: o `IMPRIMIR.pdf` sai sem ela e o n8n avisa por e-mail/WhatsApp) | `worker_flex.py` | `orquestrador.etapa_caixa` + `caixa.py` |
 | 5 | Gerar a listagem (uma por loja do romaneio) | `worker_mha.py` | `orquestrador.etapa_listagem` |
 | 6 | Montar o PDF único (`IMPRIMIR.pdf`: romaneio ×3 por loja, vale pallet ×1, CAIXA ×1 por loja, listagem ×2 cada, nota ×1 cada) — só quando a CAIXA terminou | `worker_mha.py` | `orquestrador.etapa_montar_arquivo_final` |
 | 7 | Confirmar saída na portaria (fecha o ciclo no MHA) | `worker_mha.py` | `orquestrador.etapa_portaria` |

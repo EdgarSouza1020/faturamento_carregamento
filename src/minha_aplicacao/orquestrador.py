@@ -385,6 +385,8 @@ def etapa_faturar(app):
     import automacao_flex  # ver comentario la em cima dos imports do arquivo
 
     for info in db.buscar_romaneios_prontos_para_faturar():
+        # CAIXA do romaneio que acabou de ser faturado, ANTES de comecar este.
+        app = _caixa_antes_do_proximo(app)
         if _estourou_limite_de_carregamentos(info):
             continue
         db.marcar_inicio_faturamento(info["id"])
@@ -602,11 +604,6 @@ def _fazer_caixa_do_romaneio(app, info):
         if not db.romaneio_em_andamento(fila_id):
             print(f"[caixa] Romaneio {romaneio} foi descartado/concluido - largando")
             return app
-        if db.buscar_romaneios_prontos_para_faturar():
-            # Faturamento tem prioridade (e o que atrasa o caminhao): a CAIXA continua
-            # daqui a pouco. O que ja foi feito fica registrado no banco (por loja).
-            print(f"[caixa] Chegou romaneio pra faturar - a CAIXA do {romaneio} (loja {loja}) espera")
-            return app
         try:
             caixa.lancar_caixa(
                 app, loja, pendencia["itens"], romaneio, pasta,
@@ -636,19 +633,35 @@ def _fazer_caixa_do_romaneio(app, info):
 
 
 def etapa_caixa(app):
-    """CAIXA (conferencia do vale pallet no FLEX): roda DEPOIS do faturamento do
-    romaneio, enquanto o MHA espera a listagem sincronizar - assim nao atrasa o
-    fluxo. Faz no maximo 1 romaneio por ciclo e sempre cede a vez pro faturamento.
+    """CAIXA (conferencia do vale pallet no FLEX): roda logo DEPOIS do faturamento do
+    romaneio e ANTES do proximo faturamento (ver _caixa_antes_do_proximo). Faz 1
+    romaneio por chamada.
 
     Com CAIXA_ATIVA=false (padrao) so marca a etapa como feita e segue."""
     for info in db.buscar_romaneios_prontos_para_caixa():
         if not config.CAIXA_ATIVA:
             db.marcar_status(info["id"], "status_caixa")
             continue
-        if db.buscar_romaneios_prontos_para_faturar():
-            return app
         return _fazer_caixa_do_romaneio(app, info)
     return app
+
+
+def _caixa_antes_do_proximo(app):
+    """Roda a CAIXA de todo romaneio ja faturado ate cada um terminar (feita OU virou
+    'CAIXA manual' depois das tentativas). So entao o FLEX parte pro proximo
+    faturamento. Tentativas que falham sao refeitas na hora, ate o limite."""
+    tentativas: dict[int, int] = {}
+    while True:
+        prontos = db.buscar_romaneios_prontos_para_caixa()
+        if not prontos:
+            return app
+        fila_id = prontos[0]["id"]
+        tentativas[fila_id] = tentativas.get(fila_id, 0) + 1
+        if tentativas[fila_id] > config.MAX_TENTATIVAS_CAIXA + 2:
+            # Rede de seguranca contra laco infinito (nao deveria acontecer).
+            print(f"[caixa] Romaneio {prontos[0]['romaneio']}: sem progresso na CAIXA - sigo pro faturamento")
+            return app
+        app = etapa_caixa(app)
 
 
 def etapa_listagem(driver):
@@ -835,7 +848,10 @@ def executar_ciclo_mha(driver):
 def executar_ciclo_flex(app):
     """A unica etapa que usa o app do FLEX - roda em worker_flex.py (VM Windows).
 
-    Retorna o `app` a usar no proximo ciclo (ver etapa_faturar). O faturamento
-    vem sempre primeiro; a CAIXA so roda quando nao ha nada pra faturar."""
+    Retorna o `app` a usar no proximo ciclo (ver etapa_faturar). A CAIXA de um
+    romaneio vem ANTES do proximo faturamento (tambem entre dois romaneios,
+    dentro de etapa_faturar): o proximo so comeca quando a CAIXA anterior terminou ou
+    virou 'CAIXA manual'."""
+    app = _caixa_antes_do_proximo(app)
     app = etapa_faturar(app)
-    return etapa_caixa(app)
+    return _caixa_antes_do_proximo(app)
