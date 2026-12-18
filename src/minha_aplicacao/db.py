@@ -97,7 +97,7 @@ def marcar_liberado(fila_id, placa):
         """
         UPDATE fila_romaneios
         SET status_liberacao = 'liberado', placa = %s, atualizado_em = now()
-        WHERE id = %s
+        WHERE id = %s AND status_liberacao = 'pendente'
         """,
         (placa, fila_id),
     )

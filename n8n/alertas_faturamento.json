@@ -32,7 +32,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT f.placa, f.romaneio, p.carregamento,\n       bool_or(p.status_gravado = 'feito') AS nota_ja_gerada,\n       string_agg(DISTINCT p.motivo_manual, ' | ') AS motivo\nFROM leitura_erp p\nJOIN fila_romaneios f ON f.id = p.fila_id\nWHERE p.precisa_manual AND NOT p.notificado_manual\nGROUP BY f.placa, f.romaneio, p.carregamento\nORDER BY f.romaneio, p.carregamento;",
+        "query": "SELECT f.placa, f.romaneio, p.carregamento,\n       bool_or(p.status_gravado = 'feito') AS nota_ja_gerada,\n       string_agg(DISTINCT p.motivo_manual, ' | ') AS motivo\nFROM leitura_erp p\nJOIN fila_romaneios f ON f.id = p.fila_id\nWHERE p.precisa_manual AND NOT p.notificado_manual AND f.status_liberacao = 'liberado'\nGROUP BY f.placa, f.romaneio, p.carregamento\nORDER BY f.romaneio, p.carregamento;",
         "options": {}
       }
     },
@@ -147,7 +147,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT f.id, f.placa, f.romaneio,\n       to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,\n       round(extract(epoch FROM (now() - f.faturamento_iniciado_em)) / 60)::int AS minutos,\n       CASE\n         WHEN f.status_romaneio_doc <> 'feito' THEN 'Romaneio (MHA)'\n         WHEN f.status_vale_pallet <> 'feito' THEN 'Vale pallet (MHA)'\n         WHEN EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito' AND p.faturar) THEN 'Faturamento (FLEX)'\n         WHEN f.status_listagem <> 'feito' THEN 'Listagem (MHA)'\n         WHEN f.status_arquivo_final <> 'feito' THEN 'Arquivo final (IMPRIMIR.pdf)'\n         ELSE 'Portaria (MHA)'\n       END AS parou_em\nFROM fila_romaneios f\nWHERE f.status_portaria <> 'feito'\n  AND f.faturamento_iniciado_em < now() - interval '30 minutes'\n  AND NOT f.notificado_atraso\n  AND NOT EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.precisa_manual)\nORDER BY f.faturamento_iniciado_em;",
+        "query": "SELECT f.id, f.placa, f.romaneio,\n       to_char(f.faturamento_iniciado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS inicio_flex,\n       round(extract(epoch FROM (now() - f.faturamento_iniciado_em)) / 60)::int AS minutos,\n       CASE\n         WHEN f.status_romaneio_doc <> 'feito' THEN 'Romaneio (MHA)'\n         WHEN f.status_vale_pallet <> 'feito' THEN 'Vale pallet (MHA)'\n         WHEN EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.status_faturamento <> 'feito' AND p.faturar) THEN 'Faturamento (FLEX)'\n         WHEN f.status_listagem <> 'feito' THEN 'Listagem (MHA)'\n         WHEN f.status_arquivo_final <> 'feito' THEN 'Arquivo final (IMPRIMIR.pdf)'\n         ELSE 'Portaria (MHA)'\n       END AS parou_em\nFROM fila_romaneios f\nWHERE f.status_liberacao = 'liberado'\n  AND f.status_portaria <> 'feito'\n  AND f.faturamento_iniciado_em < now() - interval '30 minutes'\n  AND NOT f.notificado_atraso\n  AND NOT EXISTS (SELECT 1 FROM leitura_erp p WHERE p.fila_id = f.id AND p.precisa_manual)\nORDER BY f.faturamento_iniciado_em;",
         "options": {}
       }
     },
@@ -328,7 +328,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT id, placa, romaneio, caixa_motivo\nFROM fila_romaneios\nWHERE caixa_manual AND NOT notificado_caixa AND status_arquivo_final = 'feito'\nORDER BY romaneio;",
+        "query": "SELECT id, placa, romaneio, caixa_motivo\nFROM fila_romaneios\nWHERE caixa_manual AND NOT notificado_caixa AND status_arquivo_final = 'feito' AND status_liberacao = 'liberado'\nORDER BY romaneio;",
         "options": {}
       }
     },
