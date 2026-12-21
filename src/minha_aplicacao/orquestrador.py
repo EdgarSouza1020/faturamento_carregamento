@@ -147,6 +147,11 @@ def _fechar_alerta_preso(driver) -> str | None:
     return texto
 
 
+# Ultimo aviso/erro do MHA por romaneio (texto do pop-up, ex: "ORA-01830 ..."): vai pro
+# motivo do e-mail quando o romaneio desiste, pra o faturamento/TI saberem o que o MHA disse.
+_ultimo_aviso_mha: dict[int, str] = {}
+
+
 def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
     """Uma falha em um romaneio nao pode derrubar os outros. `etapa` so entra
     no motivo do e-mail, pra o faturamento saber onde o robo parou."""
@@ -172,11 +177,13 @@ def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
             if avisos <= MAX_AVISOS_LIBERADO:
                 return
         print(
-            f"[mha] ALERTA: o MHA abriu um pop-up inesperado no romaneio {romaneio} "
+            f"[mha] ALERTA: o MHA abriu um pop-up inesperado na etapa {etapa}, romaneio {romaneio} "
             f"(texto do alerta: {texto_alerta!r}) - fechei o pop-up"
         )
+        _ultimo_aviso_mha[info["id"]] = " ".join(str(texto_alerta).split())[:200]
     else:
-        print(f"[mha] ERRO no romaneio {romaneio}: {erro!r}")
+        print(f"[mha] ERRO na etapa {etapa}, romaneio {romaneio}: {erro!r}")
+        _ultimo_aviso_mha[info["id"]] = _resumo_erro(erro)
 
     # Mesmo romaneio falhando ciclo apos ciclo nao pode ficar tentando pra
     # sempre (sem ninguem saber): depois de MAX_FALHAS_MHA seguidas vira
@@ -186,10 +193,12 @@ def _tratar_falha_mha(info, erro, driver=None, etapa="MHA"):
     falhas = _falhas_mha.get(info["id"], 0) + 1
     _falhas_mha[info["id"]] = falhas
     if falhas >= MAX_FALHAS_MHA:
+        detalhe = _ultimo_aviso_mha.pop(info["id"], None)
         db.marcar_romaneio_precisa_manual(
             info["id"],
-            f"Problema na etapa {etapa} (MHA): {falhas} falhas seguidas do robo. "
-            "Conferir no MHA o que ja foi feito e concluir manualmente.",
+            f"Problema na etapa {etapa} (MHA): {falhas} falhas seguidas do robo"
+            + (f" - o MHA respondeu: {detalhe}" if detalhe else "")
+            + ". Conferir no MHA o que ja foi feito e concluir manualmente.",
         )
         print(
             f"[mha] Romaneio {romaneio}: {falhas} falhas seguidas no MHA - desisti, "
