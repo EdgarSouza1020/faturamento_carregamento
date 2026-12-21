@@ -168,7 +168,7 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
     # onde se digita o codigo do romaneio.
     print("[caixa] Alt + E: informa o romaneio na nota")
     send_keys("%e")
-    janela = _aguardar_dados_adicionais(app, 15)
+    janela = _aguardar_dados_adicionais(app, 30)
     if janela is None:
         # Nada foi gravado ainda: o orquestrador pode reabrir o FLEX e refazer.
         raise RuntimeError(f"a janela {TITULO_DADOS_ADICIONAIS!r} nao apareceu apos o Alt + E")

@@ -104,7 +104,7 @@ MAX_TENTATIVAS_CAIXA = int(os.environ.get("MAX_TENTATIVAS_CAIXA", "2"))
 # de cada login do FLEX demora ~2 min (as demais sao rapidas): na sessao "fria" espera
 # o minimo FRIO e, se o FLEX ainda estiver sem responder, ate o MAX_FRIO.
 CAIXA_ESPERA_PRODUTO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_SEGUNDOS", "5"))
-CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS", "150"))
+CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS", "90"))
 CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS", "240"))
 # Teclas pra sair da tela 6372 depois de salvar o PDF (sintaxe do send_keys, separadas
 # por virgula; espera 3s entre elas). Mesmo par de Alt+S usado ao fechar o documento de
