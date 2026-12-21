@@ -140,6 +140,27 @@ def _preencher_documento(app, loja: str, itens: list[dict], romaneio) -> None:
         print(f"[caixa] Nao consegui salvar o checkpoint: {erro!r}")
 
 
+TITULO_DADOS_ADICIONAIS = "Dados Adicionais Para NFe"
+
+
+def _aguardar_dados_adicionais(app, timeout: float):
+    """Espera a janela 'Dados Adicionais Para NFe' (aberta pelo Alt + E). None se nao veio."""
+    limite = time.monotonic() + timeout * config.FATOR_ESPERA
+    while time.monotonic() < limite:
+        for janela in flex._janelas_visiveis() + flex._janelas_e_sub_janelas_do_flex(app):
+            try:
+                if janela.window_text().strip().lower().startswith(TITULO_DADOS_ADICIONAIS.lower()):
+                    return janela
+            except Exception:
+                continue
+        time.sleep(1)
+    print(f"[caixa] Nao achei a janela {TITULO_DADOS_ADICIONAIS!r}. Janelas visiveis agora:")
+    for janela in flex._janelas_visiveis():
+        if janela.window_text():
+            print(f"  - {janela.window_text()!r}")
+    return None
+
+
 def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> None:
     """Alt+E (romaneio), grava e salva o PDF. O Enter que confirma a gravacao e o
     ponto sem volta (ver CaixaJaGravada)."""
@@ -147,7 +168,16 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
     # onde se digita o codigo do romaneio.
     print("[caixa] Alt + E: informa o romaneio na nota")
     send_keys("%e")
+    janela = _aguardar_dados_adicionais(app, 15)
+    if janela is None:
+        # Nada foi gravado ainda: o orquestrador pode reabrir o FLEX e refazer.
+        raise RuntimeError(f"a janela {TITULO_DADOS_ADICIONAIS!r} nao apareceu apos o Alt + E")
+    try:
+        flex._forcar_foco(janela)  # a janela nova abre sem o foco: sem isso o texto se perde
+    except Exception as erro:
+        print(f"[caixa] Nao consegui forcar o foco na janela de dados adicionais ({erro!r})")
     flex._esperar(2)
+    print(f"[caixa] Digita o romaneio {romaneio}")
     send_keys(str(romaneio))
     flex._esperar(2)
     print("[caixa] Alt + F: fecha a janela de notas")
