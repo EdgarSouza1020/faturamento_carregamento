@@ -172,8 +172,14 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
     if janela is None:
         # Nada foi gravado ainda: o orquestrador pode reabrir o FLEX e refazer.
         raise RuntimeError(f"a janela {TITULO_DADOS_ADICIONAIS!r} nao apareceu apos o Alt + E")
+    flex._esperar(2)  # deixa a janela terminar de abrir
     try:
-        flex._forcar_foco(janela)  # a janela nova abre sem o foco: sem isso o texto se perde
+        # SEM o "Alt de mentirinha" do flex._forcar_foco: o Alt solto ativa o modo de menu
+        # da janela e o 1o caractere digitado depois e engolido. O Alt+E que acabou de
+        # abrir essa janela ja libera o Windows pra trazer ela pra frente.
+        hwnd = janela.handle
+        win32gui.ShowWindow(hwnd, 5)  # SW_SHOW
+        win32gui.SetForegroundWindow(hwnd)
     except Exception as erro:
         print(f"[caixa] Nao consegui forcar o foco na janela de dados adicionais ({erro!r})")
     flex._esperar(2)
@@ -202,10 +208,12 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
         flex._esperar_com_contagem(10, "Esperando gerar o codigo de transacao")
         print("[caixa] Enter na janela da transacao gerada")
         send_keys("{ENTER}")
-        flex._esperar_com_contagem(10, "Aguardando")
+        # O aviso "deseja imprimir?" demora a aparecer: se o Enter vier antes, cai na
+        # grade de produtos e seleciona um produto (ex: 100005) em vez de confirmar.
+        flex._esperar_com_contagem(15, "Aguardando o aviso de impressao")
         print("[caixa] Enter na confirmacao de impressao (sim)")
         send_keys("{ENTER}")
-        flex._esperar(5)
+        flex._esperar_com_contagem(15, "Aguardando a escolha da impressora")
         print("[caixa] Enter na escolha da impressora (print to pdf)")
         send_keys("{ENTER}")
         flex._esperar(5)
