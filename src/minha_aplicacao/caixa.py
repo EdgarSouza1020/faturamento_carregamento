@@ -219,6 +219,17 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
         flex._esperar(5)
 
         janela = flex._aguardar_janela_salvar(app, 90)
+        # FLEX lento: o Enter da impressora pode ter sido "engolido". Aperta Enter ate
+        # 4x (12s entre eles) e para assim que a janela de salvar aparecer.
+        for tentativa in range(1, config.CAIXA_ENTERS_EXTRAS + 1):
+            if janela is not None:
+                break
+            print(f"[caixa] Janela de salvar nao apareceu: Enter extra {tentativa}/{config.CAIXA_ENTERS_EXTRAS}")
+            send_keys("{ENTER}")
+            limite_espera = time.monotonic() + 12 * config.FATOR_ESPERA
+            while janela is None and time.monotonic() < limite_espera:
+                time.sleep(1)
+                janela = flex._janela_salvar_pdf(app)
         if janela is None:
             raise RuntimeError("A janela de salvar o PDF da CAIXA nao apareceu")
         if destino.exists():

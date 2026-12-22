@@ -103,6 +103,8 @@ MAX_TENTATIVAS_CAIXA = int(os.environ.get("MAX_TENTATIVAS_CAIXA", "2"))
 # Espera pro produto carregar depois do codigo + Enter na tela 6372. A 1a vez depois
 # de cada login do FLEX demora ~2 min (as demais sao rapidas): na sessao "fria" espera
 # o minimo FRIO e, se o FLEX ainda estiver sem responder, ate o MAX_FRIO.
+# Enters extras (12s entre eles) se a janela de salvar o PDF da CAIXA nao aparecer.
+CAIXA_ENTERS_EXTRAS = int(os.environ.get("CAIXA_ENTERS_EXTRAS", "4"))
 CAIXA_ESPERA_PRODUTO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_SEGUNDOS", "5"))
 CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_SEGUNDOS", "90"))
 CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS = int(os.environ.get("CAIXA_ESPERA_PRODUTO_FRIO_MAX_SEGUNDOS", "240"))
