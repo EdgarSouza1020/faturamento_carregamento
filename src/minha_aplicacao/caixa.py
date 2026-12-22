@@ -188,7 +188,7 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
     flex._esperar(2)
     print("[caixa] Alt + F: fecha a janela de notas")
     send_keys("%f")
-    flex._esperar(3)
+    flex._esperar_com_contagem(10, "Esperando o FLEX voltar da janela de notas")
 
     if config.CONFIRMAR_ANTES_DE_GRAVAR:
         flex.confirmar_acao_critica(
@@ -205,7 +205,7 @@ def _gravar_e_salvar_pdf(app, loja: str, romaneio, destino: Path, ao_gravar) -> 
             print(f"[caixa] AVISO: nao consegui registrar a gravacao no banco ({erro!r})")
 
     try:
-        flex._esperar_com_contagem(10, "Esperando gerar o codigo de transacao")
+        flex._esperar_com_contagem(20, "Esperando gerar o codigo de transacao")
         print("[caixa] Enter na janela da transacao gerada")
         send_keys("{ENTER}")
         # O aviso "deseja imprimir?" demora a aparecer: se o Enter vier antes, cai na
